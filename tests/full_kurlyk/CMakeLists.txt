@@ -53,6 +53,12 @@ if(NOT "${before_definitions}" STREQUAL "${after_definitions}" OR
 endif()
 add_executable(full_kurlyk_consumer main.cpp peer.cpp)
 target_link_libraries(full_kurlyk_consumer PRIVATE rateweaver::kurlyk)
+if(MSVC)
+    target_compile_options(full_kurlyk_consumer PRIVATE /bigobj)
+elseif(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    # Full Asio/WebSocket templates exceed COFF's normal section count in Debug.
+    target_compile_options(full_kurlyk_consumer PRIVATE -Wa,-mbig-obj)
+endif()
 if(MINGW)
     target_link_options(full_kurlyk_consumer PRIVATE -static)
 endif()

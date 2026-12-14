@@ -24,6 +24,9 @@ New deterministic checks:
   shared runtime identity, loopback HTTP refresh plus WebSocket echo/close,
   and absence of duplicate curl/HTTP-only targets or dependency acquisition.
   The earlier target-alias probe remains a target-reuse test only.
+  The full-client executable uses private `/bigobj` (MSVC) or `-Wa,-mbig-obj`
+  (MinGW GCC) options because Debug Asio/WebSocket templates exceed COFF's
+  normal section count; these flags do not propagate to library consumers.
 - `rateweaver_curl_resolution` checks positive/negative version resolution in
   both the source resolver and generated installed HTTP package, including
   Windows curl 8.10 rejection, 8.11 acceptance, host precedence and the existing
