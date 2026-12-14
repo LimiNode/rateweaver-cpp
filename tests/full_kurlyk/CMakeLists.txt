@@ -23,7 +23,10 @@ add_subdirectory("${RATEWEAVER_SOURCE_DIR}/external/kurlyk" upstream-kurlyk)
 target_compile_definitions(kurlyk INTERFACE KURLYK_AUTO_INIT=0 KURLYK_WEBSOCKET_SUPPORT=1)
 get_target_property(before_definitions kurlyk INTERFACE_COMPILE_DEFINITIONS)
 get_target_property(before_libraries kurlyk INTERFACE_LINK_LIBRARIES)
-get_target_property(before_curl CURL::libcurl IMPORTED_LOCATION)
+get_property(before_curl TARGET CURL::libcurl PROPERTY IMPORTED_LOCATION)
+if(TARGET libcurl_static)
+    set(had_curl_static ON)
+endif()
 add_library(host_time_shield INTERFACE)
 add_library(time_shield::time_shield ALIAS host_time_shield)
 target_include_directories(host_time_shield INTERFACE "${RATEWEAVER_SOURCE_DIR}/external/time-shield-cpp/include")
@@ -39,12 +42,12 @@ set(RATEWEAVER_CURL_MODE PREBUILT CACHE STRING "" FORCE)
 add_subdirectory("${RATEWEAVER_SOURCE_DIR}" rateweaver)
 get_target_property(after_definitions kurlyk INTERFACE_COMPILE_DEFINITIONS)
 get_target_property(after_libraries kurlyk INTERFACE_LINK_LIBRARIES)
-get_target_property(after_curl CURL::libcurl IMPORTED_LOCATION)
+get_property(after_curl TARGET CURL::libcurl PROPERTY IMPORTED_LOCATION)
 get_target_property(selected rateweaver_deps::kurlyk INTERFACE_LINK_LIBRARIES)
 if(NOT before_definitions STREQUAL after_definitions OR
    NOT before_libraries STREQUAL after_libraries OR NOT before_curl STREQUAL after_curl OR
    NOT selected STREQUAL "kurlyk::kurlyk" OR TARGET RateWeaverKurlykHttp::client OR
-   TARGET libcurl_static OR EXISTS "${CMAKE_CURRENT_BINARY_DIR}/rateweaver/_deps" OR
+   (TARGET libcurl_static AND NOT had_curl_static) OR EXISTS "${CMAKE_CURRENT_BINARY_DIR}/rateweaver/_deps" OR
    EXISTS "${CMAKE_CURRENT_BINARY_DIR}/_deps")
     message(FATAL_ERROR "Full host kurlyk/curl was modified or dependencies acquired again")
 endif()
