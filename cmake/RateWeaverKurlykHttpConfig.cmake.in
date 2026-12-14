@@ -1,7 +1,11 @@
 @PACKAGE_INIT@
 include(CMakeFindDependencyMacro)
 if(NOT TARGET CURL::libcurl)
-    find_dependency(CURL)
+    if(WIN32)
+        find_dependency(CURL 8.11.0)
+    else()
+        find_dependency(CURL)
+    endif()
 endif()
 if(NOT TARGET Threads::Threads)
     find_dependency(Threads)

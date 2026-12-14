@@ -49,8 +49,8 @@ int main(int argc, char** argv) {
               << " TLS=" << (version->ssl_version ? version->ssl_version : "none") << '\n';
     bool valid = (version->features & CURL_VERSION_SSL) != 0;
 #ifdef RATEWEAVER_TEST_PREBUILT_CURL
-    valid = valid && version->version_num == LIBCURL_VERSION_NUM && LIBCURL_VERSION_NUM == 0x081600;
-    valid = valid && version->ssl_version && std::string(version->ssl_version) == "LibreSSL/4.3.2";
+    valid = valid && version->version_num == LIBCURL_VERSION_NUM && LIBCURL_VERSION_NUM == 0x081800;
+    valid = valid && version->ssl_version && std::string(version->ssl_version) == "LibreSSL/4.4.1";
     wchar_t executable[MAX_PATH]{};
     wchar_t module[MAX_PATH]{};
     const auto curl_module = GetModuleHandleW(L"libcurl-x64.dll");

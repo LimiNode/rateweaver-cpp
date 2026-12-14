@@ -134,15 +134,19 @@ Optional features remain explicit:
 | `RATEWEAVER_INSTALL` | On | Headers and exported CMake package |
 
 Enable JSON, ECB and kurlyk options for the complete provider configuration.
+When tests are enabled, also initialize the full-client test dependencies:
+`git -C external/kurlyk submodule update --init --depth 1 -- external/asio external/Simple-WebSocket-Server`.
+Windows native tests provision a pinned OpenSSL package during configure;
+the HTTP-only library itself needs neither Asio nor WebSocket/OpenSSL dependencies.
 For MinGW x64, initialize `external/kurlyk`, `external/json` and
 `external/pugixml`, and select `RATEWEAVER_CURL_MODE=PREBUILT` to use the pinned
-curl 8.22.0 DLL without initializing or compiling `external/curl`. `AUTO`
+curl 8.24.0 DLL without initializing or compiling `external/curl`. `AUTO`
 prefers a compatible host target or installed curl before that fallback.
 `SOURCE` explicitly uses the curl source submodule; the old curl mode
 `BUNDLED` is a deprecated alias for `SOURCE`. This is separate from
 `RATEWEAVER_DEPENDENCY_MODE=BUNDLED`.
 
-The prebuilt package uses LibreSSL and has known upstream advisories; see
+The prebuilt package uses LibreSSL 4.4.1; see the dated
 [version and security limits](docs/dependencies.md#curl-version-and-security-limit).
 With kurlyk v1.1.1, configure a trusted CA file through `HttpClient::set_ca_file()`
 or deploy `curl-ca-bundle.crt` beside the executable. The pinned package does

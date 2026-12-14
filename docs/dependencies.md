@@ -3,8 +3,11 @@
 Source dependencies are Git submodules pinned to published releases. Initialize
 only those required by the chosen features at the recorded superproject commit.
 Do not use `--remote`; the gitlinks, not a dependency's default branch, are authoritative.
-The HTTP-only standalone profile does not require recursively initializing
-kurlyk's optional WebSocket/test submodules.
+The HTTP-only library does not require kurlyk's WebSocket dependencies. Native
+validation additionally initializes its pinned Asio and Simple-WebSocket-Server
+submodules to exercise a genuine full-client host; other nested submodules are
+not required. Windows native tests provision the pinned OpenSSL package during
+configure, not during CTest.
 
 | Submodule | Release | Exact commit | Used by |
 | --- | --- | --- | --- |
@@ -12,9 +15,9 @@ kurlyk's optional WebSocket/test submodules.
 | `external/kurlyk` | v1.1.1 | `b62cd53f672c47b74bb14d762ea9dc59a9df19ce` | Optional native async refresh |
 | `external/json` | v3.12.0 | `55f93686c01528224f448c19128836e7df245f72` | Optional CDN/CBR JSON parsers |
 | `external/pugixml` | v1.16 | `c8033ce9d039e7f9d134877c363397b3cfe20816` | Optional ECB XML parser |
-| `external/curl` | curl-8_23_0 | `3163ec065643ba20709f190111f42c3e1fe95273` | Optional `SOURCE` libcurl build; not needed for MinGW `PREBUILT` |
+| `external/curl` | curl-8_24_0 | `e84766b621302deca6061aa5687a24e73bfaabbe` | Optional `SOURCE` libcurl build; not needed for MinGW `PREBUILT` |
 
-The pinned curl release tag's source header reports `8.23.0-DEV`. Validation
+The pinned curl release tag's source header reports `8.24.0-DEV`. Validation
 records that observed version string alongside the exact gitlink; it does not
 substitute a different revision to alter the display string.
 
@@ -32,6 +35,7 @@ offline tests with:
 
 ```sh
 git submodule update --init external/time-shield-cpp external/kurlyk external/json external/pugixml
+git -C external/kurlyk submodule update --init --depth 1 -- external/asio external/Simple-WebSocket-Server
 cmake -S . -B build-mingw -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DRATEWEAVER_DEPENDENCY_MODE=BUNDLED -DRATEWEAVER_CURL_MODE=PREBUILT -DRATEWEAVER_BUILD_EXAMPLES=ON -DRATEWEAVER_BUILD_PROVIDERS=ON -DRATEWEAVER_ENABLE_ECB=ON -DRATEWEAVER_ENABLE_KURLYK=ON
 cmake --build build-mingw
 ctest --test-dir build-mingw -C Release --output-on-failure
@@ -54,49 +58,56 @@ The source build requires initialized `external/curl`; MinGW `PREBUILT` and
 its `AUTO` binary fallback do not. Other unsupported prebuilt architectures
 also fail configuration. `BUNDLED` is a deprecated alias for curl mode `SOURCE`,
 not a synonym for the independently named dependency mode `BUNDLED`.
-Windows system discovery requires curl 8.11.0 or newer. MSVC never receives the
+Windows automatic discovery requires curl 8.11.0 or newer in both standalone
+and installed HTTP packages. Other platforms retain the system version policy.
+An existing host target bypasses discovery/version requirements in both paths. MSVC never receives the
 MinGW `.dll.a` fallback. Python 3 is needed only for local integration tests.
 
 ### Pinned MinGW binary
 
-The binary comes from
-[`LimiNode/curl-8.22.0_1-win64-mingw`](https://github.com/LimiNode/curl-8.22.0_1-win64-mingw)
-at `5a639c3fbe1c322a9048f4d54f66ba48f48a2d7d`, the same immutable pin used
-by kurlyk v1.1.1. It supplies curl 8.22.0 headers, `lib/libcurl.dll.a` and
-`bin/libcurl-x64.dll`. FetchContent downloads it only when selected; an offline
-build can supply its checkout through `FETCHCONTENT_SOURCE_DIR_RW_CURL`.
+The shared ecosystem snapshot is
+[`LimiNode/curl-8.24.0_1-win64-mingw`](https://github.com/LimiNode/curl-8.24.0_1-win64-mingw)
+at `6b3207decfb4a7b04b086ab47eb186e6784edf0c`. It preserves all 367 files of
+the official archive byte for byte, plus qualification evidence. RateWeaver
+uses its `include/curl/`, `lib/libcurl.dll.a` and `bin/libcurl-x64.dll`.
+The previous 8.22.0 repository and immutable commit remain unchanged. The
+coordinated kurlyk dependency update uses this same new snapshot; the pinned
+kurlyk v1.1.1 source remains unchanged and receives RateWeaver's host curl target.
+An offline configure can provide `FETCHCONTENT_SOURCE_DIR_RW_CURL`.
 
-The original curl-for-win archive is
-[`curl-8.22.0_1-win64-mingw.zip`](https://curl.se/windows/dl-8.22.0_1/curl-8.22.0_1-win64-mingw.zip),
-SHA-256 `7f23b039f6ea4197362d4468e1a0e71428201222e1bef3b680d5ef7b2aefb714`.
-The pinned DLL, import library, license and twelve headers match that archive
-byte for byte. DLL SHA-256 is
-`10c8871b2188095c26b28767b4f99dc97d0f6fab58a70be47f6679cd9126b13f`.
+Official archive:
+[`curl-8.24.0_1-win64-mingw.zip`](https://curl.se/windows/dl-8.24.0_1/curl-8.24.0_1-win64-mingw.zip).
+SHA256 `12ebcfb9d525207a0857bebbaa06e7d5864cce0c862ea8b26aaa58ee70698d4a`
+matches upstream `hashes.txt`; all 123 upstream `BUILD-HASHES.txt` entries also
+match. DLL SHA256:
+`c4eb7c87fa30fe72a46bebf14a82a4407b1a3794a4cdb6b687c876ef5f9fbeeb`.
+GnuPG validates the detached signature against upstream-published key
+`EBA078940BD50EFA4E5375F2E4B104AE5C1DC392`; independent signer identity and
+web-of-trust certification were not established (`TRUST_UNDEFINED`).
 
-Both DLL and import objects are x86-64. Runtime reports `LibreSSL/4.3.2`,
-not Schannel. The DLL imports Windows system libraries and UCRT API sets;
-its third-party libraries are linked internally. This does not establish
-support for obsolete Windows versions or arbitrary cross-CRT object exchange.
-The runtime regression checks matching header/binary versions, the actual
-adjacent loaded DLL, TLS success and certificate/hostname rejection.
+DLL and import objects are x86-64; the runtime reports `LibreSSL/4.4.1`.
+The DLL imports Windows system/UCRT libraries, without separate libssl,
+libcrypto, libstdc++ or libgcc DLLs. A linked MinGW GCC 15.2 consumer verifies
+adjacent DLL loading and explicit-CA HTTPS with a restricted system-only PATH.
+This does not qualify arbitrary cross-CRT object exchange, MSVC use of the
+MinGW archive, obsolete Windows, or unrelated host libraries.
+
+Installed dependencies preserve COPYING, upstream dependency licenses under
+`dep/`, manifest, hashes and qualification evidence. The snapshot contains no
+CA bundle; applications explicitly own trust configuration. See
+[deployment and trust](integration.md#shared-curl-deployment-and-tls-trust).
 
 ### Curl version and security limit
 
-The binary pin deliberately remains 8.22.0; it is not interchangeable with the
-8.23.0 source pin or its headers. As of 2026-11-21,
-[upstream lists 21 advisories for 8.22.0](https://curl.se/docs/vuln-8.22.0.html)
-(one High, twenty Low), fixed in 8.23.0. High
-[CVE-2026-92392](https://curl.se/docs/CVE-2026-92392.html) concerns an HTTP/2
-upload use-after-free. Built-in feeds use GET requests, but that does not make
-the package generally free of vulnerabilities or establish that every advisory
-is reachable through RateWeaver.
-
-These fixes justify refreshing the shared binary package. A verified newer
-LimiNode binary package was not available during this pass, so the specified
-provenance-checked pin is retained with this explicit limitation rather than
-substituting an unreviewed DLL. Select an appropriate installed curl or the
-pinned `SOURCE` build when the older binary is unsuitable. A separately
-verified binary update remains recommended.
+As checked on 2026-12-14,
+[upstream reports no published curl vulnerabilities for 8.24.0](https://curl.se/docs/vuln-8.24.0.html).
+This is a dated upstream statement, not proof of absence of defects or an
+exhaustive independent advisory audit of every bundled third-party component.
+Monitor future curl and transitive-component advisories before deployment.
+The [snapshot qualification](https://github.com/LimiNode/curl-8.24.0_1-win64-mingw/blob/6b3207decfb4a7b04b086ab47eb186e6784edf0c/qualification/README.md)
+retains provenance, exact component metadata, license ownership, runtime checks
+and verification limits. SOURCE uses the upstream release commit recorded above;
+its Windows TLS backend remains Schannel, while Linux uses system OpenSSL.
 
 The standalone dependency shim is explicitly named
 `RateWeaverKurlykHttp::client`: native kurlyk headers plus CURL/Threads and
@@ -143,3 +154,12 @@ component isolates the library so dependencies can occupy separate prefixes.
 See [validation](validation.md) for bundled, existing-target and relocated
 cross-prefix consumer checks, and the [kurlyk v1.1.1 audit](kurlyk-limitations.md)
 for remaining runtime resource/cancellation constraints.
+
+Native consumer validation additionally uses kurlyk's own gitlinks for Asio
+`03cf5f86a780dd102f1cdd3a59d1244d12143e46` and Simple-WebSocket-Server
+`de7cb7c39edd6b4178adcc3f5f17d219720b3cdb`. Windows full-client tests use
+[`openssl-win64-v3.5.8`](https://github.com/LimiNode/openssl-win64-v3.5.8)
+at `d7528b3ade4da0ab445c8bdb34b65907595d27f5` for WebSocket/OAuth, independently
+of libcurl's internally linked LibreSSL (PREBUILT) or Schannel (SOURCE).
+`FETCHCONTENT_SOURCE_DIR_RW_SSL` can provide an offline copy. These are test
+prerequisites, not new dependencies of RateWeaver's HTTP-only library.

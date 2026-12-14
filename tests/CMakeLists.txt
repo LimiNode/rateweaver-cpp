@@ -22,6 +22,25 @@ add_test(NAME rateweaver_curl_resolution
 set_tests_properties(rateweaver_curl_resolution PROPERTIES TIMEOUT 90)
 
 if(RATEWEAVER_ENABLE_KURLYK)
+    if(NOT EXISTS "${PROJECT_SOURCE_DIR}/external/kurlyk/external/asio/include/asio.hpp" OR
+       NOT EXISTS "${PROJECT_SOURCE_DIR}/external/kurlyk/external/Simple-WebSocket-Server/client_ws.hpp")
+        message(FATAL_ERROR "Full kurlyk consumer tests require: git -C external/kurlyk submodule update --init --depth 1 -- external/asio external/Simple-WebSocket-Server")
+    endif()
+    if(WIN32)
+        # Provision the independent full-client test's OAuth/WebSocket TLS deps
+        # during configure, so CTest itself never acquires network dependencies.
+        include(FetchContent)
+        cmake_policy(PUSH)
+        if(POLICY CMP0168)
+            cmake_policy(SET CMP0168 NEW)
+        endif()
+        FetchContent_Declare(rw_ssl
+            GIT_REPOSITORY https://github.com/LimiNode/openssl-win64-v3.5.8.git
+            GIT_TAG d7528b3ade4da0ab445c8bdb34b65907595d27f5)
+        FetchContent_MakeAvailable(rw_ssl)
+        cmake_policy(POP)
+        set(test_openssl_root "${rw_ssl_SOURCE_DIR}")
+    endif()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(rateweaver_curl_runtime_tests curl_runtime_tests.cpp)
     target_link_libraries(rateweaver_curl_runtime_tests PRIVATE rateweaver::kurlyk)
@@ -37,6 +56,17 @@ if(RATEWEAVER_ENABLE_KURLYK)
     add_test(NAME rateweaver_curl_runtime_tests COMMAND Python3::Interpreter
         "${CMAKE_CURRENT_SOURCE_DIR}/https_server.py" --exe $<TARGET_FILE:rateweaver_curl_runtime_tests>)
     set_tests_properties(rateweaver_curl_runtime_tests PROPERTIES TIMEOUT 40)
+    add_executable(rateweaver_native_https_tests native_https_tests.cpp)
+    target_link_libraries(rateweaver_native_https_tests PRIVATE rateweaver::kurlyk)
+    set_target_properties(rateweaver_native_https_tests PROPERTIES
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+    if(MINGW)
+        target_link_options(rateweaver_native_https_tests PRIVATE -static)
+    endif()
+    add_test(NAME rateweaver_native_https_tests COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/https_server.py" --native
+        --exe $<TARGET_FILE:rateweaver_native_https_tests>)
+    set_tests_properties(rateweaver_native_https_tests PROPERTIES TIMEOUT 40)
 endif()
 
 add_test(NAME rateweaver_superproject
@@ -47,9 +77,10 @@ add_test(NAME rateweaver_superproject
         "-DDEPENDENCY_CONFIG=${PROJECT_BINARY_DIR}/dependency-test-config.cmake"
         "-DHOST_JSON=${RATEWEAVER_BUILD_PROVIDERS}" "-DHOST_ECB=${RATEWEAVER_ENABLE_ECB}"
         "-DHOST_KURLYK=${RATEWEAVER_ENABLE_KURLYK}"
+        "-DTEST_OPENSSL_ROOT=${test_openssl_root}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/superproject.cmake")
 # These checks install dependencies and compile independent consumers as well.
-set_tests_properties(rateweaver_superproject PROPERTIES TIMEOUT 300)
+set_tests_properties(rateweaver_superproject PROPERTIES TIMEOUT 600)
 
 rateweaver_test(rateweaver_provider_tests provider_tests.cpp)
 target_compile_definitions(rateweaver_provider_tests PRIVATE
@@ -176,7 +207,7 @@ file(WRITE "${PROJECT_BINARY_DIR}/dependency-test-config.cmake"
     "set(DEPENDENCY_PREFIX_PATH [==[${CMAKE_PREFIX_PATH}]==])\n")
 
 if(RATEWEAVER_IS_TOP_LEVEL AND RATEWEAVER_ENABLE_KURLYK)
-    foreach(executable rateweaver_kurlyk_http_tests rateweaver_curl_runtime_tests)
+    foreach(executable rateweaver_kurlyk_http_tests rateweaver_curl_runtime_tests rateweaver_native_https_tests)
         if(TARGET ${executable})
             rateweaver_copy_runtime_dlls(${executable})
         endif()

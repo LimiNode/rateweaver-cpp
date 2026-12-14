@@ -16,6 +16,13 @@ run_checked("${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/superproject" -B "$
 run_checked("${CMAKE_COMMAND}" --build "${BUILD_DIR}/superproject-test" --config "${CONFIG}")
 run_checked("${CMAKE_CTEST_COMMAND}" --test-dir "${BUILD_DIR}/superproject-test" -C "${CONFIG}" --output-on-failure)
 if(HOST_KURLYK)
+    run_checked("${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/full_kurlyk" -B "${BUILD_DIR}/full-kurlyk-test"
+        -C "${BUILD_DIR}/superproject-prefixes.cmake"
+        -G "${GENERATOR}" ${platform_args} "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}"
+        "-DCMAKE_BUILD_TYPE=${CONFIG}" "-DRATEWEAVER_SOURCE_DIR=${SOURCE_DIR}"
+        "-DTEST_OPENSSL_ROOT=${TEST_OPENSSL_ROOT}")
+    run_checked("${CMAKE_COMMAND}" --build "${BUILD_DIR}/full-kurlyk-test" --config "${CONFIG}")
+    run_checked("${CMAKE_CTEST_COMMAND}" --test-dir "${BUILD_DIR}/full-kurlyk-test" -C "${CONFIG}" --output-on-failure)
     run_checked("${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/superproject" -B "${BUILD_DIR}/host-curl-test"
         -C "${BUILD_DIR}/superproject-prefixes.cmake"
         -G "${GENERATOR}" ${platform_args} "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}"

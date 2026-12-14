@@ -44,6 +44,8 @@ jobs:
       - name: Install Linux TLS build prerequisite
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libssl-dev python3
+      - name: Initialize full kurlyk test dependencies
+        run: git -C external/kurlyk submodule update --init --depth 1 -- external/asio external/Simple-WebSocket-Server
       - name: Configure pinned dependencies and native HTTP
         run: cmake -S . -B tmp/agent-work/ci -G "${{ matrix.generator }}" -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} -DRATEWEAVER_DEPENDENCY_MODE=BUNDLED -DRATEWEAVER_CURL_MODE=SOURCE -DRATEWEAVER_BUILD_EXAMPLES=ON -DRATEWEAVER_BUILD_PROVIDERS=ON -DRATEWEAVER_ENABLE_ECB=ON -DRATEWEAVER_ENABLE_KURLYK=ON
       - name: Build public headers, tests and examples
@@ -75,6 +77,7 @@ jobs:
       - name: Initialize required pinned submodules
         run: |
           git submodule update --init --depth 1 -- external/time-shield-cpp external/kurlyk external/json external/pugixml
+          git -C external/kurlyk submodule update --init --depth 1 -- external/asio external/Simple-WebSocket-Server
           if [ "${{ matrix.curl_mode }}" = "SOURCE" ]; then
             git submodule update --init --depth 1 -- external/curl
           fi
@@ -86,7 +89,7 @@ jobs:
           if [ "${{ matrix.curl_mode }}" = "PREBUILT" ]; then
             test ! -e external/curl/CMakeLists.txt
             test ! -d tmp/agent-work/ci/_deps/curl
-            test "$(git -C tmp/agent-work/ci/_deps/rw_curl-src rev-parse HEAD)" = 5a639c3fbe1c322a9048f4d54f66ba48f48a2d7d
+            test "$(git -C tmp/agent-work/ci/_deps/rw_curl-src rev-parse HEAD)" = 6b3207decfb4a7b04b086ab47eb186e6784edf0c
           fi
       - name: Build public headers, tests and examples
         run: cmake --build tmp/agent-work/ci --config ${{ matrix.configuration }} --parallel 2

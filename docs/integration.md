@@ -159,3 +159,26 @@ modes or accounting policy. The host owns precision and rounding at its
 financial boundary. See [conversion](../examples/convert.cpp) for the domain
 model and [persistent refresh](../examples/provider_refresh.cpp) for lifecycle;
 the live provider smoke remains a separate opt-in diagnostic.
+
+## Qualification for an existing engine host
+
+Configure a single compatible Time Shield 2, JSON/XML, CURL and native kurlyk
+target graph before adding RateWeaver. Reuse `kurlyk::kurlyk` with its existing
+features; link `rateweaver::kurlyk` only into the engine capability that owns
+refresh. Keep HTTP clients, scheduling and runtime startup/shutdown in the host.
+The independent full-client test verifies the included C++17 HTTP/WebSocket
+scenario; a downstream application's exact feature/ABI graph still needs its
+own integration check.
+
+Resolve one application-owned trusted CA bundle location and pass it to each
+native HTTP client through `set_ca_file()` before constructing refresh. Deploy
+the chosen curl DLL beside the executable with the explicit runtime helper.
+Use the common qualified 8.24.0 pin for fallback resolution; an already provided
+host target wins, so updating a library's fallback does not silently replace a
+host's existing curl. Review that host pin separately before deployment.
+
+Keep the previous QuoteBook snapshot on provider failure and apply explicit
+freshness/unavailable policies at valuation. Accepted-body rejection and
+publication cancellation do not establish hard retained-memory or nonwaiting
+native-cancellation guarantees. The separate upstream proposal owns those
+extensions; they are not prerequisites for using the pure Core component.

@@ -1,5 +1,52 @@
 # Standalone foundation validation
 
+## Final dependency qualification (2026-12-14)
+
+This pass follows reviewed HEAD `27980e483c95be94ff7a9213bb86deff6f3eb49d`.
+The dependency registry records the new common curl 8.24.0 binary snapshot,
+verified upstream archive/signature evidence and peeled SOURCE release commit.
+The Core, aggregation, routing, provider parsers and KurlykRefresh headers are
+unchanged. [Draft PR #1](https://github.com/LimiNode/rateweaver-cpp/pull/1)
+records the final published HEAD and exact-head GitHub Actions links.
+
+New deterministic checks:
+
+- `rateweaver_native_https_tests` uses real `kurlyk::HttpClient` and
+  `KurlykRefresh`: explicit trusted CA succeeds; unrelated CA and incorrect
+  hostname fail with curl error 60; a missing CA path fails with error 77; a corrupt CA fails with error 77
+  (OpenSSL/LibreSSL) or error 60 (Schannel).
+  Every failed refresh retains the populated QuoteBook revision and quote;
+  its parser is never called. Both PREBUILT and SOURCE run this test, without
+  disabling TLS verification or changing system trust.
+- `rateweaver_superproject` now also builds an independent consumer using the
+  actual upstream kurlyk CMake project, HTTP/WebSocket/Auth/OAuth enabled,
+  C++17 and two translation units. It checks unchanged host definitions,
+  shared runtime identity, loopback HTTP refresh plus WebSocket echo/close,
+  and absence of duplicate curl/HTTP-only targets or dependency acquisition.
+  The earlier target-alias probe remains a target-reuse test only.
+- `rateweaver_curl_resolution` checks positive/negative version resolution in
+  both the source resolver and generated installed HTTP package, including
+  Windows curl 8.10 rejection, 8.11 acceptance, host precedence and the existing
+  non-Windows policy. These policy probes use controlled FindCURL metadata;
+  separate relocated-consumer tests exercise real installed artifacts.
+- The direct curl runtime test now checks 8.24.0 headers/runtime, LibreSSL 4.4.1
+  and actual adjacent DLL loading with Windows PATH restricted to System32.
+  Installed consumers retain separate relocated prefixes and explicit DLL
+  deployment. Dependency installation preserves all upstream licenses and
+  snapshot qualification metadata.
+
+The mandatory matrix remains 12 jobs: Debug/Release Linux/MSVC Core and SOURCE,
+and MinGW SOURCE/PREBUILT. Native configurations run 12 mandatory tests (the
+full-client scenario is included in superproject); the opt-in live test is
+additional. Test dependencies are provisioned before CTest: only pinned Asio
+and SWS nested submodules, plus the pinned Windows OpenSSL test package. The
+HTTP-only production dependency graph remains unchanged.
+
+The dated evidence below belongs to previous revisions and older curl pins;
+it is retained as history and is not a new binary or sanitizer qualification.
+
+## Historical correction (2026-11-21)
+
 Validation date: 2026-11-21. The libcurl dependency correction follows reviewed
 HEAD `478e22fee1e1de212efd2ea273c5171b26dd07d5` in Draft PR #1. The PR records
 the published corrective HEAD and CI runs at that exact revision.
@@ -12,7 +59,7 @@ tries an installed package before the pinned MinGW x64 binary fallback, or the
 source fallback on MSVC/Linux. Explicit modes are `SYSTEM`, `PREBUILT` and
 `SOURCE`; `BUNDLED` remains a deprecated curl-mode alias for `SOURCE`.
 The [dependency registry](dependencies.md) records the platform matrix, immutable
-pins, provenance and the older binary's known security limitation.
+pins and provenance for that historical correction.
 
 Observed local full C++17 runs for this correction:
 

@@ -11,3 +11,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout localhost-key.pem \
   -addext 'subjectAltName=DNS:localhost' \
   -addext 'basicConstraints=critical,CA:TRUE'
 ```
+
+`untrusted.pem` is a second, unrelated self-signed CA fixture. Its private key
+was discarded. Native HTTPS tests also use a nonexistent path and deliberately
+invalid PEM text created in a temporary directory, without changing system trust.

@@ -2,6 +2,8 @@
 
 import argparse
 import collections
+import base64
+import hashlib
 import http.server
 import pathlib
 import select
@@ -50,6 +52,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlsplit(self.path).path
+        if path == "/websocket":
+            self.websocket_echo()
+            return
         with self.server.lock:
             self.server.counts[path] += 1
             count = self.server.counts[path]
@@ -131,6 +136,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             # Cancellation and timeout intentionally close the peer connection.
             pass
+
+    def websocket_echo(self):
+        # A minimal loopback peer for masked, unfragmented text and close frames.
+        key = self.headers["Sec-WebSocket-Key"]
+        digest = hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+        self.send_response(101)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", base64.b64encode(digest).decode())
+        self.end_headers()
+        self.wfile.flush()
+        self.connection.settimeout(10)
+        self.close_connection = True
+        while True:
+            header = self.rfile.read(2)
+            if len(header) != 2:
+                return
+            opcode, size = header[0] & 15, header[1] & 127
+            if not header[1] & 128 or size >= 126 or opcode not in (1, 8):
+                raise ValueError("unexpected loopback WebSocket frame")
+            mask = self.rfile.read(4)
+            payload = self.rfile.read(size)
+            if len(mask) != 4 or len(payload) != size:
+                return
+            payload = bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
+            self.wfile.write(bytes((0x80 | opcode, size)) + payload)
+            self.wfile.flush()
+            if opcode == 8:
+                return
 
     def wait_gate(self, name):
         # Observe real peer EOF; a publication fence alone must not satisfy

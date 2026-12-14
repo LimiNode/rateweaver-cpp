@@ -66,3 +66,10 @@ between a chunk and cancellation. Do not describe this as a memory ceiling.
 
 These extensions remain separate review work. No vendor code is changed by this
 dependency update and no production guarantee relies on them already existing.
+
+The upstream proposal is prepared separately in
+[kurlyk PR #57](https://github.com/LimiNode/kurlyk/pull/57), alongside its
+coordinated MinGW curl snapshot update. The proposal distinguishes current
+upstream accepted-body limits from a hard retained-memory guarantee and preserves
+client defaults, retries, group accounting and rate limiting. It does not
+implement these extensions or change the v1.1.1 behavior audited above.
