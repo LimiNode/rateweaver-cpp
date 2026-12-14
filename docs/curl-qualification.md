@@ -34,4 +34,3 @@ Several bundled versions are security-fix releases, especially Brotli 1.2.1,
 zstd 1.6.0 and LibreSSL 4.4.1. Empty advisory feeds are not sufficient evidence
 for a blanket clean result; non-GitHub disclosures and undisclosed defects are
 outside the established evidence. Recheck advisories before production rollout.
-
