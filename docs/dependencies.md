@@ -103,6 +103,8 @@ As checked on 2026-12-14,
 [upstream reports no published curl vulnerabilities for 8.24.0](https://curl.se/docs/vuln-8.24.0.html).
 This is a dated upstream statement, not proof of absence of defects or an
 exhaustive independent advisory audit of every bundled third-party component.
+The [bounded component advisory pass](curl-qualification.md) records exact
+packaged versions, checked upstream sources and known fixed affected ranges.
 Monitor future curl and transitive-component advisories before deployment.
 The [snapshot qualification](https://github.com/LimiNode/curl-8.24.0_1-win64-mingw/blob/6b3207decfb4a7b04b086ab47eb186e6784edf0c/qualification/README.md)
 retains provenance, exact component metadata, license ownership, runtime checks

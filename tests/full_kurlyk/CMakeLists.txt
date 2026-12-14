@@ -44,8 +44,8 @@ get_target_property(after_definitions kurlyk INTERFACE_COMPILE_DEFINITIONS)
 get_target_property(after_libraries kurlyk INTERFACE_LINK_LIBRARIES)
 get_property(after_curl TARGET CURL::libcurl PROPERTY IMPORTED_LOCATION)
 get_target_property(selected rateweaver_deps::kurlyk INTERFACE_LINK_LIBRARIES)
-if(NOT before_definitions STREQUAL after_definitions OR
-   NOT before_libraries STREQUAL after_libraries OR NOT before_curl STREQUAL after_curl OR
+if(NOT "${before_definitions}" STREQUAL "${after_definitions}" OR
+   NOT "${before_libraries}" STREQUAL "${after_libraries}" OR NOT "${before_curl}" STREQUAL "${after_curl}" OR
    NOT selected STREQUAL "kurlyk::kurlyk" OR TARGET RateWeaverKurlykHttp::client OR
    (TARGET libcurl_static AND NOT had_curl_static) OR EXISTS "${CMAKE_CURRENT_BINARY_DIR}/rateweaver/_deps" OR
    EXISTS "${CMAKE_CURRENT_BINARY_DIR}/_deps")
