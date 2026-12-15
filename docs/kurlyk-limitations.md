@@ -73,3 +73,15 @@ coordinated MinGW curl snapshot update. The proposal distinguishes current
 upstream accepted-body limits from a hard retained-memory guarantee and preserves
 client defaults, retries, group accounting and rate limiting. It does not
 implement these extensions or change the v1.1.1 behavior audited above.
+
+Release qualification follow-up (2026-12-15): kurlyk PR #57's functional revision
+`81a31a9a83099917ca7adbf06f96bb6a8626eb7f` passed
+[10/10 CI jobs](https://github.com/LimiNode/kurlyk/actions/runs/49282089073),
+including 15/15 MinGW integration tests. Earlier local status-499 assertion
+failures in two tests also occurred with the old curl runtime; their root cause
+remains an independent investigation in
+[issue #58](https://github.com/LimiNode/kurlyk/issues/58). Current upstream's
+`max_response_body_bytes` already exists and must not be reimplemented as a new
+feature. It does not by itself establish the stronger hard retained-memory
+contract discussed in the separate proposal. This does not change the pinned
+v1.1.1 behavior audited above or block acceptance of RateWeaver Core.

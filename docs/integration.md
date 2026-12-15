@@ -73,6 +73,34 @@ live example, set `RATEWEAVER_LIVE_CA_FILE=/path/to/cacert.pem`.
 
 ## Host lifecycle
 
+For a full native host, provide `CURL::libcurl`, genuine `kurlyk::kurlyk` and
+`time_shield::time_shield` before adding RateWeaver. Verify that the Time Shield
+target actually represents v2 and that curl headers, import/static library and
+loaded runtime belong to the same qualified build. Target-name precedence does
+not perform an ABI audit or upgrade an older host dependency.
+
+```cmake
+# The host has already configured compatible shared dependencies and targets.
+foreach(dependency CURL::libcurl kurlyk::kurlyk time_shield::time_shield)
+    if(NOT TARGET ${dependency})
+        message(FATAL_ERROR "Configure the shared host dependency first: ${dependency}")
+    endif()
+endforeach()
+set(RATEWEAVER_DEPENDENCY_MODE EXISTING CACHE STRING "" FORCE)
+set(RATEWEAVER_ENABLE_KURLYK ON CACHE BOOL "" FORCE)
+set(RATEWEAVER_BUILD_PROVIDERS ON CACHE BOOL "" FORCE)
+# The host also supplies nlohmann_json::nlohmann_json or its installed package.
+add_subdirectory(external/rateweaver-cpp)
+target_link_libraries(engine_host PRIVATE rateweaver::kurlyk rateweaver::providers)
+rateweaver_copy_runtime_dlls(engine_executable)
+```
+
+Here `engine_host` and `engine_executable` denote the embedding application's
+existing targets. Keep native HTTP/WebSocket/Auth/OAuth, Asio backend and startup
+macros coherent across all translation units. Reuse an existing network-runtime
+owner. If the host adopts explicit startup, consistently select
+`KURLYK_AUTO_INIT=0` for every native consumer rather than mixing startup policies.
+
 The host owns one process-wide kurlyk runtime and one persistent, dedicated
 `HttpClient` per provider identity. Configure headers, TLS, native
 timeouts/retries and rate-limit handles once. Construct `KurlykRefresh`, submit

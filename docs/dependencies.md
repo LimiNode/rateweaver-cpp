@@ -26,6 +26,11 @@ links `time_shield::time_shield` transitively. Installed Core consumers discover
 `TimeShield >= 2.0` unless the host already supplies that target. No header-path
 probing or alternate clock/calendar implementation chooses a different major.
 
+Release qualification at `e0ad27f87cbe67ecf954994ea0382a0cb5327bad` verified
+these source gitlinks and the binary/test pins below. The 2026-12-15
+[clean acquisition check](validation.md#clean-dependency-acquisition) obtained
+them without substituting refs. Report-only follow-ups do not change this graph.
+
 ## Bundled standalone
 
 `RATEWEAVER_DEPENDENCY_MODE=BUNDLED` is the standalone default. Required enabled

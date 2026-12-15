@@ -9,6 +9,8 @@ execution prices.
 This is a pre-release foundation. See the [implementation inventory](docs/implementation-inventory.md),
 [integration guide](docs/integration.md), [provider lifecycle](docs/providers.md)
 and [validation report](docs/validation.md) for contracts and observed checks.
+The [v0.1.0 release notes](docs/release-notes-v0.1.0.md) are prepared for owner
+approval; no release has been published by this qualification work.
 
 ## Conversion
 

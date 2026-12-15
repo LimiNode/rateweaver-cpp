@@ -1,5 +1,74 @@
 # Standalone foundation validation
 
+## Release qualification handoff (2026-12-15)
+
+Qualified functional revision: `e0ad27f87cbe67ecf954994ea0382a0cb5327bad`.
+The earlier queued-CI report is superseded by these observed completed results:
+
+| Repository / event | Qualified revision | Result | Executed run |
+| --- | --- | --- | --- |
+| RateWeaver push | `e0ad27f87cbe67ecf954994ea0382a0cb5327bad` | 12/12 jobs successful | [49285220083](https://github.com/LimiNode/rateweaver-cpp/actions/runs/49285220083) |
+| RateWeaver PR | `e0ad27f87cbe67ecf954994ea0382a0cb5327bad` | 12/12 jobs successful | [49285228699](https://github.com/LimiNode/rateweaver-cpp/actions/runs/49285228699) |
+| kurlyk PR #57 | `81a31a9a83099917ca7adbf06f96bb6a8626eb7f` | 10/10 jobs successful | [49282089073](https://github.com/LimiNode/kurlyk/actions/runs/49282089073) |
+
+Run SHA, completion/conclusion, job count and successful test steps were checked
+against GitHub. kurlyk's MinGW integration job
+[151627255677](https://github.com/LimiNode/kurlyk/actions/runs/49282089073/job/151627255677)
+executed 15/15 passing tests, including `request_group_cancel_test` and
+`sequential_rate_limit_test`. Their earlier local expected-status-499 failures
+also reproduced with the old binary; this is not evidence of a curl regression.
+The separate investigation does not invalidate the passing CI observation or
+establish that every local environment is deterministic.
+
+Seven local native profiles also passed 13/13, including the opt-in live smoke:
+MinGW PREBUILT Debug/Release, MinGW SOURCE Debug/Release, MSVC SOURCE
+Debug/Release and Linux SOURCE Release. Core-only Debug passed 6/6. Mandatory
+native CI excludes live endpoints and runs 12 tests per configuration.
+
+The local instability is tracked in [kurlyk issue #58](https://github.com/LimiNode/kurlyk/issues/58).
+The investigation must establish a deterministic cancellation fixture and result
+contract; a passing CI run does not explain the earlier local failures.
+
+### Clean dependency acquisition
+
+On 2026-12-15, separate HTTPS checkouts were created for the qualified RateWeaver
+and kurlyk revisions, without local references, alternates or recovered objects.
+All five direct RateWeaver gitlinks were fetched, followed by kurlyk's pinned
+Asio and Simple-WebSocket-Server used in the full-client consumer test. The
+separate kurlyk checkout fetched all five of its direct submodules, including
+Simple-Web-Server, JSON and documentation CSS. SWS commit
+`de7cb7c39edd6b4178adcc3f5f17d219720b3cdb` was obtained from its public remote
+in both checkouts. The earlier acquisition failure was not reproduced; no pin
+change or cache-based object recovery was needed. This observation establishes
+availability at the check date, not permanent remote availability.
+
+RateWeaver's production/test dependency closure is deliberately narrower than
+an arbitrary recursive initialization of every vendor's benchmarks/docs. Its
+required source and binary pins remain in the [dependency registry](dependencies.md).
+Optional vendor development submodules outside that closure were not all fetched.
+
+Reproduce source acquisition in a new empty workspace, using the recorded SHA
+rather than a moving branch or `submodule update --remote`:
+
+```sh
+git clone --no-checkout https://github.com/LimiNode/rateweaver-cpp.git tmp/agent-work/rateweaver-clean
+git -C tmp/agent-work/rateweaver-clean checkout --detach e0ad27f87cbe67ecf954994ea0382a0cb5327bad
+git -C tmp/agent-work/rateweaver-clean submodule update --init --depth 1 --jobs 8
+git -C tmp/agent-work/rateweaver-clean/external/kurlyk submodule update --init --depth 1 --jobs 8 -- external/asio external/Simple-WebSocket-Server
+cmake -S tmp/agent-work/rateweaver-clean -B tmp/agent-work/rateweaver-build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DRATEWEAVER_DEPENDENCY_MODE=BUNDLED -DRATEWEAVER_CURL_MODE=PREBUILT -DRATEWEAVER_BUILD_EXAMPLES=ON -DRATEWEAVER_BUILD_PROVIDERS=ON -DRATEWEAVER_ENABLE_ECB=ON -DRATEWEAVER_ENABLE_KURLYK=ON
+cmake --build tmp/agent-work/rateweaver-build --parallel 8
+ctest --test-dir tmp/agent-work/rateweaver-build --output-on-failure
+```
+
+The local qualification used the host's recorded parallelism of 36; choose the
+appropriate value for another machine. Configure provisions the pinned curl and
+Windows full-client-test OpenSSL packages before CTest. No live provider endpoint
+is needed by this command sequence.
+
+The [release notes](release-notes-v0.1.0.md) describe the prepared v0.1.0 scope.
+Functional qualification belongs to the revision above; later report-only
+commits must not be presented as if those same runs tested a different SHA.
+
 ## Final dependency qualification (2026-12-14)
 
 This pass follows reviewed HEAD `27980e483c95be94ff7a9213bb86deff6f3eb49d`.
