@@ -16,18 +16,20 @@ against GitHub. kurlyk's MinGW integration job
 [151627255677](https://github.com/LimiNode/kurlyk/actions/runs/49282089073/job/151627255677)
 executed 15/15 passing tests, including `request_group_cancel_test` and
 `sequential_rate_limit_test`. Their earlier local expected-status-499 failures
-also reproduced with the old binary; this is not evidence of a curl regression.
-The separate investigation does not invalidate the passing CI observation or
-establish that every local environment is deterministic.
+also reproduced with the old binary. The original tests depended on the
+state of loopback port 80, so the passing CI run could coexist with local
+failures.
 
 Seven local native profiles also passed 13/13, including the opt-in live smoke:
 MinGW PREBUILT Debug/Release, MinGW SOURCE Debug/Release, MSVC SOURCE
 Debug/Release and Linux SOURCE Release. Core-only Debug passed 6/6. Mandatory
 native CI excludes live endpoints and runs 12 tests per configuration.
 
-The local instability is tracked in [kurlyk issue #58](https://github.com/LimiNode/kurlyk/issues/58).
-The investigation must establish a deterministic cancellation fixture and result
-contract; a passing CI run does not explain the earlier local failures.
+The [#58 investigation](https://github.com/LimiNode/kurlyk/issues/58)
+reproduced a connection failure before cancellation when no server was
+listening on loopback port 80. [kurlyk PR #59](https://github.com/LimiNode/kurlyk/pull/59)
+controls request completion using a local test server. Its [CI run](https://github.com/LimiNode/kurlyk/actions/runs/49665902649)
+passed all ten jobs at `db390b0d107abf58a5ed4980dffc8a583050e695`.
 
 ### Clean dependency acquisition
 
@@ -75,8 +77,8 @@ This pass follows reviewed HEAD `27980e483c95be94ff7a9213bb86deff6f3eb49d`.
 The dependency registry records the new common curl 8.24.0 binary snapshot,
 verified upstream archive/signature evidence and peeled SOURCE release commit.
 The Core, aggregation, routing, provider parsers and KurlykRefresh headers are
-unchanged. [Draft PR #1](https://github.com/LimiNode/rateweaver-cpp/pull/1)
-records the final published HEAD and exact-head GitHub Actions links.
+unchanged. [PR #1](https://github.com/LimiNode/rateweaver-cpp/pull/1)
+records the final branch commit and its GitHub Actions runs.
 
 New deterministic checks:
 
@@ -120,7 +122,7 @@ it is retained as history and is not a new binary or sanitizer qualification.
 ## Historical correction (2026-11-21)
 
 Validation date: 2026-11-21. The libcurl dependency correction follows reviewed
-HEAD `478e22fee1e1de212efd2ea273c5171b26dd07d5` in Draft PR #1. The PR records
+HEAD `478e22fee1e1de212efd2ea273c5171b26dd07d5` in PR #1. The PR records
 the published corrective HEAD and CI runs at that exact revision.
 
 ## Curl resolution and DLL deployment correction
@@ -359,5 +361,4 @@ was modified by this pass.
 Core and parsers are independently consumable. Native HTTP remains a foundation
 for integration evaluation; upstream body-cap and nonwaiting targeted cancellation
 work stays separate. There is no production resource-bound guarantee, historical
-store, decimal money type or accounting rounding policy. PR #1 stays Draft;
-no merge or release is part of validation.
+store, decimal money type or accounting rounding policy.

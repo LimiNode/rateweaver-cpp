@@ -67,21 +67,25 @@ between a chunk and cancellation. Do not describe this as a memory ceiling.
 These extensions remain separate review work. No vendor code is changed by this
 dependency update and no production guarantee relies on them already existing.
 
-The upstream proposal is prepared separately in
+The upstream proposal is documented in
 [kurlyk PR #57](https://github.com/LimiNode/kurlyk/pull/57), alongside its
 coordinated MinGW curl snapshot update. The proposal distinguishes current
 upstream accepted-body limits from a hard retained-memory guarantee and preserves
 client defaults, retries, group accounting and rate limiting. It does not
 implement these extensions or change the v1.1.1 behavior audited above.
 
-Release qualification follow-up (2026-12-15): kurlyk PR #57's functional revision
+On 2026-12-14, the functional revision of kurlyk PR #57
 `81a31a9a83099917ca7adbf06f96bb6a8626eb7f` passed
 [10/10 CI jobs](https://github.com/LimiNode/kurlyk/actions/runs/49282089073),
 including 15/15 MinGW integration tests. Earlier local status-499 assertion
-failures in two tests also occurred with the old curl runtime; their root cause
-remains an independent investigation in
-[issue #58](https://github.com/LimiNode/kurlyk/issues/58). Current upstream's
-`max_response_body_bytes` already exists and must not be reimplemented as a new
-feature. It does not by itself establish the stronger hard retained-memory
-contract discussed in the separate proposal. This does not change the pinned
-v1.1.1 behavior audited above or block acceptance of RateWeaver Core.
+failures in two tests also occurred with the old curl runtime.
+[Issue #58](https://github.com/LimiNode/kurlyk/issues/58) traced the failures
+to tests that used loopback port 80 without controlling the server. A refused
+connection could complete the request before cancellation.
+[PR #59](https://github.com/LimiNode/kurlyk/pull/59) resolved the issue with a
+local server that holds responses until cancellation and a separate check for
+already completed requests. The fix changed only integration tests.
+
+Current upstream kurlyk already provides `max_response_body_bytes` to limit
+accepted response bytes. It does not guarantee a hard bound on retained memory.
+The proposal leaves the audited v1.1.1 behavior unchanged.

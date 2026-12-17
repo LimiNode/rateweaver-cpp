@@ -1,7 +1,6 @@
 # RateWeaver v0.1.0 release notes
 
-Status: prepared for owner approval; no tag or GitHub release has been published.
-Prepared: 2026-12-15. Qualified functional revision:
+The functional qualification covered commit
 `e0ad27f87cbe67ecf954994ea0382a0cb5327bad` in
 [PR #1](https://github.com/LimiNode/rateweaver-cpp/pull/1).
 
@@ -50,9 +49,10 @@ embedded targets and independently relocated installed consumers.
 The coordinated [kurlyk PR #57](https://github.com/LimiNode/kurlyk/pull/57)
 passed [10/10 CI jobs](https://github.com/LimiNode/kurlyk/actions/runs/49282089073)
 at `81a31a9a83099917ca7adbf06f96bb6a8626eb7f`, including 15/15 MinGW integration
-tests. Two local cancellation-test failures also reproduced with the previous
-curl binary; that investigation is tracked in [issue #58](https://github.com/LimiNode/kurlyk/issues/58)
-and is separate from the qualified curl update.
+tests. The [#58 investigation](https://github.com/LimiNode/kurlyk/issues/58)
+traced two local cancellation failures to a dependency on loopback port 80.
+[PR #59](https://github.com/LimiNode/kurlyk/pull/59) adds deterministic local
+fixtures. RateWeaver's pinned kurlyk version remains unchanged.
 See [validation](validation.md) for precise evidence and reproducibility scope.
 
 ## Operational boundaries
@@ -74,10 +74,3 @@ may wait. RateWeaver's accepted-body limit is not a hard retained-memory cap.
 Current upstream kurlyk already has `max_response_body_bytes`; strengthening
 memory bounds and adding nonblocking targeted cancellation remain separate
 upstream work. See the [version-specific audit](kurlyk-limitations.md).
-
-## Owner publication step
-
-Merge/release approval remains with the repository owner. After selecting the
-final release commit, verify its relationship to the qualified functional
-revision, merge through the repository workflow and publish `v0.1.0` only after
-explicit approval. These notes prepare that decision; they do not publish it.
