@@ -24,62 +24,91 @@ replaces known source time merely to make old data fresh.
 
 ## Persistent client and host polling
 
-Use the [dependency modes](dependencies.md) to configure bundled or shared host
-targets. The bundled `RateWeaverKurlykHttp::client` dependency package exposes
-native HTTP headers/CURL with HTTP-only definitions and manual runtime startup.
-Hosts with WebSocket/authentication features reuse their existing kurlyk target,
-macros and dependencies; RateWeaver does not override them globally.
+The [bundled HTTP target](dependencies.md) uses Kurlyk v1.2.0 with explicit
+runtime startup. Applications with a full Kurlyk client can reuse their
+existing target, including WebSocket, authentication and TLS settings. Use
+one set of feature and startup macros across translation units.
 
 ```cmake
-find_package(rateweaver CONFIG REQUIRED COMPONENTS providers kurlyk)
+find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS providers kurlyk)
 target_link_libraries(my_app PRIVATE rateweaver::providers rateweaver::kurlyk)
 ```
+
+Keep one persistent client and one refresh object per source identity.
+Configure TLS, headers, timeout, retry and rate-limit handles once. The
+constructor sets the provider URL, streaming, decoded body limit, optional
+receive budget and valid 304 status. These settings persist on the client.
+Use `set_direct_connection(true)` for a local endpoint that must bypass
+proxies. The default honors the client's environment and proxy policy.
 
 ```cpp
 #include <rateweaver/providers.hpp>
 #include <rateweaver/runtime.hpp>
 
-// The host has already started its one kurlyk runtime.
-rateweaver::QuoteBook book;
-kurlyk::HttpClient client;
-client.set_timeout(5);                 // Native seconds.
-client.set_connect_timeout(3);
-client.set_retry_attempts(2, 250);      // Native semantics.
-client.set_headers({{"Accept", "application/json"}});
-client.set_rate_limit(2, 1000);         // Configure once, persists across refreshes.
+// The application owns the running Kurlyk processor.
+struct DailyFeed {
+    rateweaver::QuoteBook book;
+    kurlyk::HttpClient client;
+    rateweaver::KurlykRefresh refresh;
 
-rateweaver::RefreshOptions options;
-options.min_interval_ms = 60000;       // Monotonic cadence, not HTTP rate limiting.
-rateweaver::KurlykRefresh refresh(book, client,
-    rateweaver::cdn_provider("USD"), options);
+    DailyFeed()
+        : refresh(book, configure(), rateweaver::cdn_provider("USD"), options()) {}
 
-// Repeat from the host event loop/timer.
-const auto started = refresh.start(); // Started, NotDue, Busy, etc.
-if (const auto result = refresh.poll()) {
-    if (result->status == rateweaver::RefreshStatus::ResponseTooLarge) {
-        client.cancel_requests();     // Host-thread native cancellation barrier.
+    void tick() {
+        if (const auto result = refresh.poll()) {
+            // Inspect result->status, native_error and diagnostic here.
+            // Updated has already replaced this source in the book.
+        }
+        if (!refresh.busy()) {
+            const auto start = refresh.start();
+            // Started requires polling. NotDue leaves the book unchanged.
+            (void)start;
+        }
     }
-    // Updated means one complete validated source snapshot was published.
-}
 
-// Host shutdown, outside callbacks and RateWeaver locks.
-refresh.stop();                       // Immediate publication fence.
-client.cancel_requests();            // Native callback barrier.
-// Destroy refresh/client, then deinit the host runtime.
+private:
+    kurlyk::HttpClient& configure() {
+        client.set_timeout(5);
+        client.set_connect_timeout(3);
+        client.set_retry_attempts(2, 250);
+        client.set_rate_limit(2, 1000);
+        client.set_headers({{"Accept", "application/json"}});
+        return client;
+    }
+
+    static rateweaver::RefreshOptions options() {
+        rateweaver::RefreshOptions limits;
+        limits.min_interval_ms = 60000;
+        limits.max_body_bytes = 1024 * 1024;
+        limits.max_receive_memory_bytes = 4 * 1024 * 1024;
+        return limits;
+    }
+};
 ```
 
-Construct one refresh object and a dedicated persistent client per source
-identity. Do not mutate the client concurrently or independently publish that
-source. Different clients may publish into one QuoteBook. Shared upstream HTTP
-limits use the same native `HttpRateLimitHandlePtr` on those clients. RateWeaver
-adds no request queue, retry engine, HTTP rate counter or background thread.
+This example illustrates the host event loop. Configure a trusted CA file as
+described in the [TLS guide](integration.md#shared-curl-deployment-and-tls-trust).
+Choose the refresh cadence and budgets for your feed. A one-minute minimum
+interval is independent of Kurlyk's request rate limits.
 
-The host repeats `poll()` while pending. It may use manual kurlyk `init(false)`
-and `process()` instead of a native worker. In manual mode keep pumping until
-requests drain before invoking waiting barriers or destroying a busy client.
-All translation units must agree on kurlyk feature/startup macros. Construction
-sets provider URL, streaming and valid 304 status once; configure other defaults
-beforehand.
+The host calls `tick()` periodically. Do not mutate the client concurrently
+or independently publish the same source. Different clients may publish to
+one `QuoteBook`. A shared `HttpRateLimitHandlePtr` can coordinate clients.
+RateWeaver adds no network queue, retry engine, rate counter or worker.
+
+| Operation | Contract |
+| --- | --- |
+| `start()` | `Started` means there will be a result to poll. A zero native ID produces `NetworkError` on the next poll. `Busy` and `NotDue` start no new work. |
+| `poll()` | Returns an empty optional while idle or waiting, then one terminal result. Parsing and publication run on this thread. |
+| `cancel()` | Blocks publication immediately and requests cancellation of this ID. Poll to completion before restarting. |
+| `stop()` | Also disables future starts. Calling it repeatedly is safe. |
+| `busy()` | Includes an unconsumed result, cancellation in progress and host-side parsing. |
+
+With `kurlyk::init(false)`, continue calling `kurlyk::process()` until native
+requests drain. With a worker, continue polling or wait for completion on
+the owning host thread. Destroy the client before global shutdown. The
+[complete example](../examples/provider_refresh.cpp) runs two updates.
+Pass a loopback URL and `--direct` to use a local test feed without a proxy.
 
 ## Two clock domains and lifetime
 
@@ -96,12 +125,17 @@ refresh destruction. They must not destroy/wait on the native client from its
 callback. The default clocks own no host state. Parsing/publication occur on
 the host thread; the fence is checked again before publication.
 
-Native callbacks own state, not the refresh object/client/book. Destroying the
-refresh fences publication. The client/book must outlive host calls that use
-them; destroy the native client on its owner thread. Never call its waiting
-barrier or stop the runtime from a network callback. `cancel()` fences the
-attempt and permits another after final-callback drain through `poll()`;
-`stop()` is terminal. Neither claims to abort I/O.
+The native callback captures shared operation state. It never uses the book,
+client or refresh object directly. The book and client must outlive host calls
+that use them. Destroying the refresh calls `stop()`. Keep clock captures alive
+until callbacks drain, even when the refresh has been destroyed. Do not wait
+for the client or destroy it from a processor callback.
+
+A cancellation already observed by `poll()` skips parsing. A cancellation
+during parsing is checked again before publication. Kurlyk processes an
+accepted cancellation asynchronously. If the operation is already complete
+or shutdown prevents registration, the publication decision still holds.
+A completed publication cannot be undone by a later cancellation.
 
 ## Accepted data, publication and freshness
 
@@ -118,12 +152,14 @@ callback; delayed host polling does not change it. Retry notifications never
 publish. Final content already contains all streamed chunks and is not appended
 again; native retries stop once a streaming chunk has been emitted.
 
-`max_body_bytes` bounds accepted content and safe streamed byte accounting.
-Overflow reports ResponseTooLarge early; the host cancels I/O and continues
-polling to drain the final callback. **kurlyk v1.1.1 buffers before notification,
-so this is not a hard receive-memory ceiling.** See the
-[version-specific audit](kurlyk-limitations.md) for fixed group accounting and
-remaining pre-append cap/nonwaiting-cancellation work.
+Kurlyk checks `max_body_bytes` before appending each decoded body fragment.
+The default is 1 MiB and a zero body limit is invalid. The independent
+`max_receive_memory_bytes` option defaults to zero, which leaves the client's
+setting unchanged. A nonzero value sets the per-attempt limit. The application
+sets any shared engine limit. A refusal returns `ResponseTooLarge` or
+`ReceiveMemoryLimitExceeded` with the native error, even with HTTP 200.
+No accepted prefix reaches the parser. Neither result requires an additional
+cancel or drain poll. See [budget accounting](kurlyk-limitations.md).
 
 Freshness uses `published_at`, then `effective_at`, then `retrieved_at`. Future
 effective rates are rejected, including explicit synthetic assumptions, even

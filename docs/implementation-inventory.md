@@ -41,9 +41,12 @@ LastKnown relaxes only age and preserves all other exclusions and provenance.
 | Time/identifiers | Time Shield clocks, effective-time separation, bounded ASCII canonical identifiers | No ISO currency registry, aliases or historical store. |
 | Diagnostics | Existing policy result available through direct-pair `diagnose_pair()` | No automatic route-wide diagnostics tree in every conversion result. |
 | Providers | Separate CDN/CBR JSON and optional official ECB XML parsing | Network connectivity remains optional for Core and parser tests. |
-| Refresh | Native async start/poll, persistent dedicated client, monotonic cadence, ETag, final-callback publication fence | Host owns native runtime, I/O cancellation, HTTP retries/rate limits and scheduling. |
+| Refresh | Native async start/poll, persistent dedicated client, monotonic cadence, ETag, final-callback publication fence | Host owns the runtime, HTTP retries, rate limits and scheduling. Refresh registers cancellation by ID. |
 | Dependency delivery | Pinned submodules, explicit bundled/existing modes, installed dependency discovery | Embedded hosts own compatible shared targets; no second runtime or hidden version substitution. |
-| kurlyk v1.1.1 | Continuous native outstanding-group accounting; exception-isolated final completion | No pre-append receive cap or client-default-preserving nonwaiting cancel handle. See [audit](kurlyk-limitations.md). |
+| Kurlyk v1.2.0 | Native request IDs, nonblocking cancellation, decoded body limit, per-attempt and shared receive budgets | The host owns shared policy. Staging charges exclude retained application data. See [contract](kurlyk-limitations.md). |
+
+The [architecture review](architecture-review.md) covers router ownership,
+public headers, component dependencies and the migration from v0.1.0.
 
 The removed generic transport/request/response/cancellation-token framework is
 not part of this API. Neither calendar/clock fallbacks to another Time Shield
