@@ -1,10 +1,10 @@
 #pragma once
 
-#include "types.hpp"
+#include <rateweaver/core/types.hpp>
 
+#include <string>
 #include <string_view>
 #include <tuple>
-#include <utility>
 
 /// \file currency.hpp
 /// \brief Provides currency-code normalization, validation and directed pairs.

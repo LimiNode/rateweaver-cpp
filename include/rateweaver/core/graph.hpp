@@ -1,6 +1,8 @@
 #pragma once
 
+#include <rateweaver/core/currency.hpp>
 #include <rateweaver/core/quote_book.hpp>
+#include <rateweaver/core/types.hpp>
 
 #include <algorithm>
 #include <cstddef>

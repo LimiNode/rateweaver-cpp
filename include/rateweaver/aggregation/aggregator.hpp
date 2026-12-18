@@ -1,11 +1,13 @@
 #pragma once
 
+#include <rateweaver/core/currency.hpp>
 #include <rateweaver/core/graph.hpp>
+#include <rateweaver/core/types.hpp>
 
 #include <algorithm>
-#include <cstdint>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <set>
 #include <string>

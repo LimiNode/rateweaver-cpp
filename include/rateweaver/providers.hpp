@@ -1,6 +1,7 @@
 #pragma once
 
 /// \file providers.hpp
-/// \brief JSON-provider umbrella; ECB XML remains an independent optional include.
+/// \brief JSON feed adapters. The ECB XML adapter has a separate header.
+
 #include <rateweaver/providers/cdn.hpp>
 #include <rateweaver/providers/cbr.hpp>

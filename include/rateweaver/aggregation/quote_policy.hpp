@@ -1,11 +1,13 @@
 #pragma once
 
 #include <rateweaver/aggregation/aggregator.hpp>
+#include <rateweaver/core/graph.hpp>
+#include <rateweaver/core/types.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 /// \file quote_policy.hpp

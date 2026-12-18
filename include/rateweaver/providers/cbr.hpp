@@ -1,9 +1,18 @@
 #pragma once
 
+#include <rateweaver/core/currency.hpp>
+#include <rateweaver/core/types.hpp>
+#include <rateweaver/providers/common.hpp>
 #include <rateweaver/providers/json_detail.hpp>
 
 #include <cmath>
+#include <optional>
 #include <set>
+#include <string>
+#include <string_view>
+
+/// \file cbr.hpp
+/// \brief JSON adapter for CBR daily rates redistributed by cbr-xml-daily.ru.
 
 namespace rateweaver {
 

@@ -1,12 +1,16 @@
 #pragma once
 
+#include <rateweaver/aggregation/aggregator.hpp>
 #include <rateweaver/aggregation/quote_policy.hpp>
+#include <rateweaver/core/currency.hpp>
+#include <rateweaver/core/graph.hpp>
+#include <rateweaver/core/types.hpp>
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <deque>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -22,21 +26,23 @@ namespace rateweaver {
 /// \brief Configures route discovery and per-hop exchange-rate aggregation.
 struct RouterOptions {
     std::size_t max_hops = 4; ///< Maximum number of conversion steps in an automatic or explicit route.
-    std::size_t max_search_states = 10000; ///< Maximum partial routes considered, including the root and rejected extensions. Bounds queue growth and hop evaluations; exhaustion returns PolicyRejected.
+    /// \brief Bounds automatic search, counting the root and rejected extensions.
+    /// \note Exhaustion returns PolicyRejected.
+    std::size_t max_search_states = 10000;
     AggregationOptions aggregation;  ///< Controls how independent quotes are combined at each hop.
-    QuotePolicyOptions quote_policy; ///< Optional bounded last-known fallback after normal aggregation fails. 
+    QuotePolicyOptions quote_policy; ///< Optional bounded last-known fallback after normal aggregation fails.
 };
 
 /// \brief Converts amounts along graph routes using aggregate rates.
 ///
-/// The router does not mutate the graph and owns no quote data. Each hop
-/// is evaluated with QuotePolicy and RateAggregator, including source exclusions,
-/// freshness, bounded last-known fallback and outlier policies. Successful RouteStep values preserve contributing
-/// quotes and effective rates for auditability.
+/// A named graph is borrowed. A temporary graph is retained by the router
+/// and shared by its copies. Each hop uses QuotePolicy and RateAggregator
+/// for source exclusions, freshness, bounded last-known fallback and outlier
+/// policies. Successful route steps retain contributing quotes and rates.
 ///
 /// Automatic routing searches simple paths in increasing hop count. Ties are
-/// broken lexicographically by currency identifiers, not by the resulting
-/// monetary amount; it does not optimize for arbitrage or execution costs.
+/// broken lexicographically by currency identifier. The search does not
+/// optimize for arbitrage or execution costs.
 /// No market order can be placed by this class.
 ///
 /// \note Routing results depend on the supplied immutable graph and options.
@@ -49,6 +55,15 @@ public:
     /// \param options Routing and aggregation configuration.
     explicit RateRouter(const QuoteGraph& graph, RouterOptions options = {})
         : m_graph(graph), m_options(std::move(options)) {}
+
+    /// \brief Retains a temporary graph for the lifetime of the router and its copies.
+    explicit RateRouter(QuoteGraph&& graph, RouterOptions options = {})
+        : m_owned_graph(std::make_shared<const QuoteGraph>(std::move(graph))),
+          m_graph(*m_owned_graph), m_options(std::move(options)) {}
+
+    /// \brief Copies a const temporary because its contents cannot be moved.
+    explicit RateRouter(const QuoteGraph&& graph, RouterOptions options = {})
+        : RateRouter(QuoteGraph(graph), std::move(options)) {}
 
     /// \brief Reports direct-pair eligibility using this router's quote policies.
     /// \note This opt-in report does not search alternate routes or explain a
@@ -68,6 +83,8 @@ public:
     /// \param from Source currency (normalized internally).
     /// \param to Destination currency (normalized internally).
     /// \return Conversion outcome with effective route and quote contributors.
+    /// \note Equal valid identifiers are an identity operation, even without
+    ///       graph membership. Use QuoteGraph::has_currency to require membership.
     ConversionResult convert(double amount, std::string_view from,
                              std::string_view to) const {
         ConversionResult result;
@@ -162,6 +179,7 @@ public:
     /// \param currencies Currency codes including both endpoints, in order.
     /// \return Conversion result; no alternative route is searched on failure.
     /// \note Repeated currencies and routes with too many hops are invalid.
+    ///       A single valid identifier gives an identity operation.
     ConversionResult convert(double amount,
                              const std::vector<std::string>& currencies) const {
         ConversionResult result;
@@ -286,6 +304,9 @@ private:
         return step;
     }
 
+    // A const owner keeps the reference bound to live storage even in a
+    // moved-from router. Borrowing an lvalue leaves this owner empty.
+    const std::shared_ptr<const QuoteGraph> m_owned_graph;
     const QuoteGraph& m_graph;
     RouterOptions m_options;
 };
