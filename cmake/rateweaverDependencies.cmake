@@ -113,7 +113,7 @@ function(rateweaver_add_bundled_http)
             "${PROJECT_BINARY_DIR}/RateWeaverKurlykHttpConfig.cmake"
             INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/RateWeaverKurlykHttp")
         write_basic_package_version_file("${PROJECT_BINARY_DIR}/RateWeaverKurlykHttpConfigVersion.cmake"
-            VERSION 1.1.1 COMPATIBILITY SameMajorVersion ARCH_INDEPENDENT)
+            VERSION 1.2.0 COMPATIBILITY SameMajorVersion ARCH_INDEPENDENT)
         install(FILES "${PROJECT_BINARY_DIR}/RateWeaverKurlykHttpConfig.cmake"
             "${PROJECT_BINARY_DIR}/RateWeaverKurlykHttpConfigVersion.cmake"
             DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/RateWeaverKurlykHttp" COMPONENT RateWeaverDependencies)

@@ -2,12 +2,13 @@
 #include <rateweaver/runtime.hpp>
 
 #include <chrono>
+#include <exception>
 #include <iostream>
 #include <string>
 #include <thread>
 
 namespace {
-int run(const std::string& feed_url) {
+int run(const std::string& feed_url, bool direct) {
     rateweaver::QuoteBook book;
     auto provider = rateweaver::cdn_provider("USD");
     // An optional URL permits a local server with the same response schema.
@@ -16,6 +17,7 @@ int run(const std::string& feed_url) {
     // This same native client, including its limits and defaults, survives both
     // refreshes. A real embedding host starts its existing runtime just once.
     kurlyk::HttpClient client;
+    if (direct) client.set_direct_connection(true);
     client.set_timeout(5);
     client.set_connect_timeout(3);
     client.set_retry_attempts(2, 250);
@@ -24,6 +26,8 @@ int run(const std::string& feed_url) {
 
     rateweaver::RefreshOptions options;
     options.min_interval_ms = 1000; // Short demonstration cadence, not a daily-feed recommendation.
+    options.max_body_bytes = 1024 * 1024;
+    options.max_receive_memory_bytes = 4 * 1024 * 1024;
     rateweaver::KurlykRefresh refresh(book, client, provider, options);
     int completed = 0;
     bool pending = false;
@@ -39,9 +43,11 @@ int run(const std::string& feed_url) {
         }
         if (const auto result = refresh.poll()) {
             if (result->status == rateweaver::RefreshStatus::ResponseTooLarge) {
-                refresh.stop();
-                client.cancel_requests(); // Host-thread native cancellation barrier.
                 std::cerr << "Feed exceeded the accepted-body limit\n";
+                return 1;
+            }
+            if (result->status == rateweaver::RefreshStatus::ReceiveMemoryLimitExceeded) {
+                std::cerr << "Feed exceeded a native receive budget\n";
                 return 1;
             }
             if (!*result) {
@@ -60,7 +66,6 @@ int run(const std::string& feed_url) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     refresh.stop();
-    client.cancel_requests();
     return completed == 2 ? 0 : 1;
 }
 } // namespace
@@ -68,7 +73,7 @@ int run(const std::string& feed_url) {
 int main(int argc, char** argv) {
     kurlyk::init(true);
     int result = 1;
-    try { result = run(argc > 1 ? argv[1] : ""); }
+    try { result = run(argc > 1 ? argv[1] : "", argc > 2 && std::string(argv[2]) == "--direct"); }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; }
     kurlyk::deinit(); // The host owns global teardown after run's clients are gone.
     return result;

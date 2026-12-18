@@ -3,9 +3,11 @@
 #include <rateweaver/providers/ecb.hpp>
 #include <rateweaver/runtime.hpp>
 
-#include <chrono>
 #include <algorithm>
+#include <chrono>
+#include <exception>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -21,6 +23,7 @@ const char* status_name(rateweaver::RefreshStatus status) {
     case S::Timeout: return "Timeout";
     case S::HttpError: return "HttpError";
     case S::ResponseTooLarge: return "ResponseTooLarge";
+    case S::ReceiveMemoryLimitExceeded: return "ReceiveMemoryLimitExceeded";
     case S::ParseError: return "ParseError";
     case S::NoData: return "NoData";
     case S::PartialData: return "PartialData";
@@ -75,7 +78,6 @@ int run(const std::string& ca_file) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         if (!result) {
             refresh.stop();
-            client.cancel_requests();
             std::cout << provider.source_id << " SKIP: external request deadline\n";
             ++skipped;
             continue;
@@ -100,7 +102,6 @@ int run(const std::string& ca_file) {
         if (result->status != rateweaver::RefreshStatus::Updated || snapshot.quotes.empty()) {
             std::cerr << "  FAIL: " << result->diagnostic << '\n';
             failed = true;
-            if (result->status == rateweaver::RefreshStatus::ResponseTooLarge) client.cancel_requests();
             continue;
         }
         const auto preferred = std::find_if(snapshot.quotes.begin(), snapshot.quotes.end(), [](const auto& quote) {

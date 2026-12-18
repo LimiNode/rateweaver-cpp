@@ -1,9 +1,11 @@
 #pragma once
 
 #include <rateweaver/core/quote_book.hpp>
+#include <rateweaver/core/types.hpp>
 #include <rateweaver/providers/common.hpp>
 #include <kurlyk.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -14,21 +16,32 @@
 #include <system_error>
 #include <utility>
 
+/// \file kurlyk_refresh.hpp
+/// \brief Refreshes one provider through a host-owned Kurlyk HTTP client.
+
 namespace rateweaver {
 
+/// \brief Configuration for one persistent provider client.
 struct RefreshOptions {
+    /// Minimum monotonic time between starts, including failed attempts.
     ts_ms_t min_interval_ms = 60000;
-    /// Maximum accepted body size; the pinned kurlyk still buffers internally.
+    /// Maximum decoded response body size for each native HTTP attempt.
     std::size_t max_body_bytes = 1024 * 1024;
+    /// Allow a partial batch to replace the entire previous source.
     bool accept_partial = false;
+    /// Optional per-attempt native receive-memory budget. Zero keeps the
+    /// client's configured value unchanged.
+    std::size_t max_receive_memory_bytes = 0;
 };
 
+/// \brief Start decisions and terminal outcomes. Only Updated publishes a new batch.
 enum class RefreshStatus {
     Started, Updated, NotModified, NotDue, Busy, Cancelled, Stopped,
     InvalidOptions, NetworkError, Timeout, HttpError, ResponseTooLarge,
-    ParseError, NoData, PartialData, PublicationRejected
+    ParseError, NoData, PartialData, PublicationRejected, ReceiveMemoryLimitExceeded
 };
 
+/// \brief One terminal result. HTTP 200 alone does not imply successful reception.
 struct RefreshResult {
     RefreshStatus status = RefreshStatus::NoData;
     long http_status = 0;
@@ -38,23 +51,32 @@ struct RefreshResult {
     std::error_code native_error;
     std::string diagnostic;
 
+    /// \brief Reports whether an update or a validated 304 succeeded.
     explicit operator bool() const noexcept {
         return status == RefreshStatus::Updated || status == RefreshStatus::NotModified;
     }
 };
 
-/// Nonblocking refresh and host-thread publication through a dedicated native client.
+/// \brief Nonblocking refresh and host-thread publication through a dedicated native client.
 /// Configure the client's headers, limits, retries and timeouts before construction.
-/// Construction assigns the provider URL, streaming and valid 304 status once.
+/// Construction sets the URL, streaming, body limit and valid 304 status.
+/// A nonzero receive budget also overrides the client default for future requests.
 /// Keep the client and book alive through every host call; callbacks own only state.
 /// Host calls start/poll serially. cancel/stop may also run concurrently with them.
 /// The monotonic clock runs on host/start; the UTC clock runs on native/final.
 /// UTC clock captures must survive callback drain, and must not destroy/wait on
 /// the client. Both clocks run outside RateWeaver's mutex.
 /// Destroy the client on its owning host thread, never from a network callback.
-/// See docs/kurlyk-limitations.md for pinned cancellation and buffering constraints.
+/// See docs/kurlyk-limitations.md for cancellation and receive budget semantics.
 class KurlykRefresh final {
 public:
+    /// \brief Binds a provider and configures its dedicated client once.
+    /// \param book Destination for complete, accepted batches.
+    /// \param client Persistent client owned and drained by the caller.
+    /// \param provider Source ID, feed URL and host-thread parser.
+    /// \param options Cadence, partial batch policy and native receive limits.
+    /// \param utc_clock Completion time source, called on the Kurlyk processor.
+    /// \param monotonic_clock Start time source, called on the host thread.
     KurlykRefresh(QuoteBook& book, kurlyk::HttpClient& client, Provider provider,
                   RefreshOptions options = {},
                   std::function<ts_ms_t()> utc_clock = current_time_ms,
@@ -64,6 +86,10 @@ public:
           m_client(client) {
         client.set_host(m_state->provider.url);
         client.set_streaming(true);
+        client.set_max_response_body_bytes(options.max_body_bytes);
+        if (options.max_receive_memory_bytes != 0) {
+            client.set_max_receive_memory_bytes(options.max_receive_memory_bytes);
+        }
         client.add_valid_status(304);
     }
 
@@ -71,7 +97,9 @@ public:
     KurlykRefresh& operator=(const KurlykRefresh&) = delete;
     ~KurlykRefresh() { stop(); }
 
-    /// Enqueues a native request without waiting for HTTP completion.
+    /// \brief Starts an attempt without waiting for HTTP completion.
+    /// \return Started requires polling, even when native admission fails.
+    ///         Other statuses have no new result to collect.
     RefreshStatus start() {
         const auto state = m_state;
         auto& client = m_client;
@@ -83,7 +111,9 @@ public:
             if (state->provider.source_id.empty() || state->provider.url.empty() ||
                 !state->provider.parse || !state->utc_clock || !state->monotonic_clock ||
                 state->options.min_interval_ms < 0 ||
-                state->options.max_body_bytes == 0) return RefreshStatus::InvalidOptions;
+                state->options.max_body_bytes == 0) {
+                return RefreshStatus::InvalidOptions;
+            }
             state->current = operation;
         }
         ExceptionCleanup cleanup{state, operation};
@@ -95,9 +125,7 @@ public:
                 state->current.reset();
                 return state->stopped ? RefreshStatus::Stopped : RefreshStatus::Cancelled;
             }
-            if (state->last_attempt_tick && (started_tick < *state->last_attempt_tick ||
-                static_cast<std::uint64_t>(started_tick) - static_cast<std::uint64_t>(*state->last_attempt_tick) <
-                    static_cast<std::uint64_t>(state->options.min_interval_ms))) {
+            if (!due(*state, started_tick)) {
                 state->current.reset();
                 return RefreshStatus::NotDue;
             }
@@ -106,82 +134,70 @@ public:
             if (!operation->etag.empty()) headers.emplace("If-None-Match", operation->etag);
         }
         // Network callbacks never access the book, client or KurlykRefresh object.
+        std::uint64_t request_id = 0;
+        std::string submission_error;
         try {
-            const bool accepted = client.get("", {}, headers,
+            request_id = client.request_with_id("GET", "", {}, headers, {},
                 [state, operation](kurlyk::HttpResponsePtr response) {
                     receive(state, operation, std::move(response));
                 });
-            if (!accepted) {
-                std::lock_guard<std::mutex> lock(state->mutex);
-                operation->ready = true;
-                operation->submission_error = "kurlyk rejected request admission";
-            }
+            if (request_id == 0) submission_error = "kurlyk rejected request admission";
         } catch (const std::exception& error) {
-            std::lock_guard<std::mutex> lock(state->mutex);
-            operation->ready = true;
-            operation->submission_error = error.what();
+            submission_error = error.what();
         } catch (...) {
-            std::lock_guard<std::mutex> lock(state->mutex);
-            operation->ready = true;
-            operation->submission_error = "kurlyk request submission failed";
+            submission_error = "kurlyk request submission failed";
         }
+        bool cancel_after_submission = false;
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (request_id == 0) {
+                // A rejected submission has no native callback to wait for.
+                operation->submission_error = std::move(submission_error);
+                operation->ready = true;
+            } else if (!operation->ready) {
+                // Cancellation can arrive before the native ID is available.
+                operation->request_id = request_id;
+                cancel_after_submission = operation->cancelled;
+            }
+        }
+        if (cancel_after_submission) cancel_native(request_id);
         return RefreshStatus::Started;
     }
 
-    /// Takes one available result and publishes on the caller's thread.
-    /// An early ResponseTooLarge asks the host to cancel the dedicated client.
-    /// Busy remains true until kurlyk delivers its final callback, even after cancel.
+    /// \brief Takes one available result and publishes on the caller's thread.
+    /// \return Empty while waiting or idle. A terminal result clears busy(),
+    ///         including after cancellation or native submission failure.
     std::optional<RefreshResult> poll() {
         const auto state = m_state;
         std::shared_ptr<Operation> operation;
-        kurlyk::HttpResponsePtr response;
         {
             std::lock_guard<std::mutex> lock(state->mutex);
             operation = state->current;
-            if (!operation || operation->processing) return std::nullopt;
-            if (operation->oversized && !operation->reported && !operation->cancelled && !state->stopped) {
-                operation->reported = true;
-                if (operation->ready) state->current.reset();
-                RefreshResult result;
-                result.status = RefreshStatus::ResponseTooLarge;
-                result.http_status = operation->http_status;
-                result.attempts = operation->attempt;
+            if (!operation || !operation->ready || operation->processing) return std::nullopt;
+            if (operation->cancelled) {
+                auto result = metadata(*operation);
+                result.status = state->stopped ? RefreshStatus::Stopped : RefreshStatus::Cancelled;
+                state->current.reset();
                 return result;
             }
-            if (!operation->ready) return std::nullopt;
-            if (operation->reported) {
-                state->current.reset();
-                return std::nullopt;
-            }
             operation->processing = true;
-            response = std::move(operation->response);
         }
         ExceptionCleanup cleanup{state, operation};
-        RefreshResult result;
-        result.http_status = operation->http_status;
-        result.attempts = operation->attempt;
-        if (response) result.native_error = response->error_code;
+        auto result = metadata(*operation);
+        const auto& response = operation->response;
         ParseResult parsed;
         std::string etag;
         try {
-            if (response && !operation->retrieved_at) {
-                result.status = RefreshStatus::ParseError;
-                result.diagnostic = operation->completion_error;
-            } else if (!operation->submission_error.empty()) {
+            if (!response) {
                 result.status = RefreshStatus::NetworkError;
                 result.diagnostic = operation->submission_error;
-            } else if (!response) {
-                result.status = RefreshStatus::NetworkError;
-            } else if (response->error_code == kurlyk::utils::make_error_code(CURLE_OPERATION_TIMEDOUT)) {
-                result.status = RefreshStatus::Timeout;
-                result.diagnostic = response->error_message;
-            } else if (response->status_code >= 400 && response->status_code <= 599 &&
-                       response->error_code == kurlyk::utils::make_http_error(response->status_code)) {
-                result.status = RefreshStatus::HttpError;
-                result.diagnostic = "HTTP " + std::to_string(response->status_code);
             } else if (response->error_code) {
-                result.status = RefreshStatus::NetworkError;
-                result.diagnostic = response->error_message;
+                result.status = native_failure(*response);
+                result.diagnostic = result.status == RefreshStatus::HttpError
+                    ? "HTTP " + std::to_string(response->status_code) : response->error_message;
+            } else if (!operation->retrieved_at) {
+                result.status = RefreshStatus::ParseError;
+                result.diagnostic = operation->completion_error;
             } else if (response->status_code == 304) {
                 result.status = operation->etag.empty() ? RefreshStatus::HttpError : RefreshStatus::NotModified;
             } else if (response->status_code != 200) {
@@ -192,11 +208,7 @@ public:
                 result.parse_status = parsed.status;
                 result.rejected_entries = parsed.rejected_entries;
                 result.diagnostic = parsed.diagnostic;
-                if (parsed.status == ParseStatus::Malformed) result.status = RefreshStatus::ParseError;
-                else if (parsed.status == ParseStatus::NoData || parsed.quotes.empty()) result.status = RefreshStatus::NoData;
-                else if (parsed.status == ParseStatus::Partial && !state->options.accept_partial) result.status = RefreshStatus::PartialData;
-                else if (parsed.status != ParseStatus::Success && parsed.status != ParseStatus::Partial) result.status = RefreshStatus::ParseError;
-                else result.status = RefreshStatus::Updated;
+                result.status = parse_outcome(parsed, state->options.accept_partial);
                 const auto found = response->headers.find("ETag");
                 if (found != response->headers.end()) etag = found->second;
             }
@@ -212,31 +224,23 @@ public:
             if (state->stopped) result.status = RefreshStatus::Stopped;
             else if (operation->cancelled) result.status = RefreshStatus::Cancelled;
             else if (result.status == RefreshStatus::Updated) {
-                if (state->book.replace_source(state->provider.source_id, std::move(parsed.quotes)) != QuotePublishStatus::Success)
-                    result.status = RefreshStatus::PublicationRejected;
-                else state->etag = std::move(etag);
+                const auto published = state->book.replace_source(state->provider.source_id, std::move(parsed.quotes));
+                if (published == QuotePublishStatus::Success) state->etag = std::move(etag);
+                else result.status = RefreshStatus::PublicationRejected;
             }
             state->current.reset();
         }
         return result;
     }
 
-    /// Immediately fences publication; host cancels native I/O using its client.
-    /// The pinned HttpClient only exposes a waiting group-cancellation barrier.
-    void cancel() {
-        const auto state = m_state;
-        std::lock_guard<std::mutex> lock(state->mutex);
-        if (state->current) state->current->cancelled = true;
-    }
+    /// \brief Prevents publication and requests nonblocking cancellation by request ID.
+    /// A later start is allowed once poll() consumes the terminal result.
+    void cancel() { cancel_current(false); }
 
-    /// Terminal publication fence, safe even while a native callback is pending.
-    void stop() {
-        const auto state = m_state;
-        std::lock_guard<std::mutex> lock(state->mutex);
-        state->stopped = true;
-        if (state->current) state->current->cancelled = true;
-    }
+    /// \brief Like cancel(), but permanently disables new starts.
+    void stop() { cancel_current(true); }
 
+    /// \brief Includes pending cancellation, unconsumed results and host-side parsing.
     bool busy() const {
         const auto state = m_state;
         std::lock_guard<std::mutex> lock(state->mutex);
@@ -250,12 +254,8 @@ private:
         std::string submission_error;
         std::string completion_error;
         std::optional<ts_ms_t> retrieved_at;
-        std::size_t received = 0;
-        long attempt = 0;
-        long http_status = 0;
+        std::uint64_t request_id = 0;
         bool ready = false;
-        bool oversized = false;
-        bool reported = false;
         bool cancelled = false;
         bool processing = false;
     };
@@ -290,41 +290,85 @@ private:
         }
     };
 
+    static bool due(const State& state, ts_ms_t now) noexcept {
+        if (!state.last_attempt_tick) return true;
+        const auto last = *state.last_attempt_tick;
+        // The timestamp difference can exceed the signed millisecond range.
+        return now >= last && static_cast<std::uint64_t>(now) - static_cast<std::uint64_t>(last)
+            >= static_cast<std::uint64_t>(state.options.min_interval_ms);
+    }
+
+    static RefreshResult metadata(const Operation& operation) {
+        RefreshResult result;
+        if (operation.response) {
+            result.http_status = operation.response->status_code;
+            result.attempts = operation.response->retry_attempt;
+            result.native_error = operation.response->error_code;
+        }
+        return result;
+    }
+
+    static RefreshStatus parse_outcome(const ParseResult& parsed, bool accept_partial) noexcept {
+        if (parsed.status == ParseStatus::Malformed) return RefreshStatus::ParseError;
+        if (parsed.status == ParseStatus::NoData || parsed.quotes.empty()) return RefreshStatus::NoData;
+        if (parsed.status == ParseStatus::Partial && !accept_partial) return RefreshStatus::PartialData;
+        return parsed ? RefreshStatus::Updated : RefreshStatus::ParseError;
+    }
+
+    static RefreshStatus native_failure(const kurlyk::HttpResponse& response) {
+        using kurlyk::utils::ClientError;
+        using kurlyk::utils::make_error_code;
+        if (response.error_code == make_error_code(ClientError::ResponseTooLarge))
+            return RefreshStatus::ResponseTooLarge;
+        if (response.error_code == make_error_code(ClientError::ReceiveMemoryLimitExceeded))
+            return RefreshStatus::ReceiveMemoryLimitExceeded;
+        if (response.error_code == make_error_code(CURLE_OPERATION_TIMEDOUT))
+            return RefreshStatus::Timeout;
+        if (response.status_code >= 400 && response.status_code <= 599 &&
+            response.error_code == kurlyk::utils::make_http_error(response.status_code))
+            return RefreshStatus::HttpError;
+        return RefreshStatus::NetworkError;
+    }
+
+    static void cancel_native(std::uint64_t request_id) noexcept {
+        // Shutdown can reject registration. The publication fence remains in
+        // force even if the native queue cannot accept the cancellation.
+        try { kurlyk::try_cancel_request_by_id(request_id); }
+        catch (...) {}
+    }
+
+    void cancel_current(bool stop_permanently) {
+        const auto state = m_state;
+        std::uint64_t request_id = 0;
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (stop_permanently) state->stopped = true;
+            const auto& current = state->current;
+            if (!current || current->cancelled) return;
+            current->cancelled = true;
+            if (!current->ready) request_id = current->request_id;
+        }
+        if (request_id != 0) cancel_native(request_id);
+    }
+
     static void receive(const std::shared_ptr<State>& state, const std::shared_ptr<Operation>& operation,
                         kurlyk::HttpResponsePtr response) {
-        if (!response) return;
+        // Kurlyk enforces limits per attempt. Only the terminal response owns
+        // a complete body or a terminal error, possibly with an accepted prefix.
+        if (!response || !response->ready) return;
         std::optional<ts_ms_t> retrieved_at;
         std::string completion_error;
-        // Capture actual completion time, even if the host polls much later.
-        // The injected clock is external code and must never run under our lock.
-        if (response->ready) {
-            try { retrieved_at = state->utc_clock(); }
-            catch (const std::exception& error) { completion_error = error.what(); }
-            catch (...) { completion_error = "Completion clock threw an unknown exception"; }
-        }
+        // The injected clock may call cancel/stop. Run it outside our lock.
+        try { retrieved_at = state->utc_clock(); }
+        catch (const std::exception& error) { completion_error = error.what(); }
+        catch (...) { completion_error = "Completion clock threw an unknown exception"; }
+
         std::lock_guard<std::mutex> lock(state->mutex);
         if (operation->ready) return;
-        operation->http_status = response->status_code;
-        if (response->retry_attempt != operation->attempt) {
-            operation->received = 0;
-            operation->attempt = response->retry_attempt;
-        }
-        if (response->stream_chunk) {
-            const auto size = response->content.size();
-            const auto cap = state->options.max_body_bytes;
-            if (size > cap - operation->received) operation->oversized = true;
-            else operation->received += size;
-            return;
-        }
-        // Non-final non-chunks announce a retry. Final content already contains
-        // the entire body, so streamed chunks must never be appended to it.
-        if (!response->ready) { operation->received = 0; return; }
-        operation->ready = true;
         operation->retrieved_at = retrieved_at;
         operation->completion_error = std::move(completion_error);
-        if (response->content.size() > state->options.max_body_bytes) operation->oversized = true;
-        if (!operation->oversized && !operation->cancelled && !state->stopped)
-            operation->response = std::move(response);
+        operation->response = std::move(response);
+        operation->ready = true;
     }
 
     std::shared_ptr<State> m_state;

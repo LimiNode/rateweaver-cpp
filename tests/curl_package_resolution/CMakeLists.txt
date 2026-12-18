@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
-project(rateweaver_curl_package_policy LANGUAGES CXX)
+# Exercise package selection without re-detecting a compiler for each
+# simulated platform. Installed consumer tests link the real thread target.
+project(rateweaver_curl_package_policy LANGUAGES NONE)
+add_library(Threads::Threads INTERFACE IMPORTED)
 set(WIN32 ON)
 set(probe_version 8.10.0)
 if(PROBE_POLICY STREQUAL "windows-new")

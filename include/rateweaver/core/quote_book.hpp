@@ -1,8 +1,8 @@
 #pragma once
 
-#include "currency.hpp"
+#include <rateweaver/core/currency.hpp>
+#include <rateweaver/core/types.hpp>
 
-#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <mutex>

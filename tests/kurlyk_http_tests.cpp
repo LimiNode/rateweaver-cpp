@@ -10,9 +10,12 @@
 #include <future>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 
 namespace {
 using namespace rateweaver;
@@ -31,7 +34,7 @@ void configure(kurlyk::HttpClient& client) {
     client.set_connect_timeout(2);
     client.set_retry_attempts(1, 0);
     // Tests bypass any machine-local HTTP proxy for the loopback fixture.
-    client.set_proxy_server("");
+    client.set_direct_connection(true);
 }
 
 Provider endpoint(const std::string& base, const std::string& path, Provider provider = cdn_provider()) {
@@ -282,21 +285,8 @@ void native_retry_and_headers(const std::string& base) {
     CHECK(finish(configured).status == RefreshStatus::Updated);
 }
 
-void timeout_cancel_and_overflow(const std::string& base, kurlyk::HttpClient& commands) {
+void timeout_and_stop(const std::string& base, kurlyk::HttpClient& commands) {
     QuoteBook book;
-    {
-        kurlyk::HttpClient client;
-        configure(client);
-        KurlykRefresh refresh(book, client, endpoint(base, "/gate/fence-only"), {0, 4096, false}, [] { return stamp; });
-        CHECK(refresh.start() == RefreshStatus::Started);
-        requested(commands, "fence-only");
-        refresh.cancel();
-        CHECK(refresh.busy());
-        CHECK(!refresh.poll());
-        control(commands, "/release/fence-only");
-        CHECK(finish(refresh).status == RefreshStatus::Cancelled);
-        CHECK(book.snapshot().revision == 0);
-    }
     {
         kurlyk::HttpClient client;
         configure(client);
@@ -307,43 +297,226 @@ void timeout_cancel_and_overflow(const std::string& base, kurlyk::HttpClient& co
         CHECK(finish(refresh).status == RefreshStatus::Timeout);
         disconnected(commands, "timeout");
         CHECK(book.snapshot().revision == 0);
-        control(commands, "/release/timeout");
     }
     {
         kurlyk::HttpClient client;
         configure(client);
-        KurlykRefresh refresh(book, client, endpoint(base, "/gate/cancel"), {0, 4096, false}, [] { return stamp; });
+        KurlykRefresh refresh(book, client, endpoint(base, "/gate/stop"), {0, 4096, false}, [] { return stamp; });
         CHECK(refresh.start() == RefreshStatus::Started);
-        requested(commands, "cancel");
-        refresh.cancel();
-        CHECK(refresh.busy());
-        CHECK(refresh.start() == RefreshStatus::Busy);
-        client.cancel_requests();
-        disconnected(commands, "cancel");
-        CHECK(finish(refresh).status == RefreshStatus::Cancelled);
+        requested(commands, "stop");
+        refresh.stop();
+        refresh.stop();
+        CHECK(refresh.start() == RefreshStatus::Stopped);
+        const auto stopped = finish(refresh);
+        CHECK(stopped.status == RefreshStatus::Stopped);
+        CHECK(stopped.native_error == kurlyk::utils::make_error_code(kurlyk::utils::ClientError::CancelledByUser));
+        disconnected(commands, "stop");
         CHECK(!refresh.busy());
-        CHECK(book.snapshot().revision == 0);
-        control(commands, "/release/cancel");
-        CHECK(refresh.start() == RefreshStatus::Started);
-        CHECK(finish(refresh).status == RefreshStatus::Updated);
-        CHECK(book.snapshot().revision == 1);
-    }
-    {
-        kurlyk::HttpClient client;
-        configure(client);
-        KurlykRefresh refresh(book, client, endpoint(base, "/stream/overflow"), {0, 128, false}, [] { return stamp; });
-        CHECK(refresh.start() == RefreshStatus::Started);
-        requested(commands, "overflow");
-        CHECK(finish(refresh).status == RefreshStatus::ResponseTooLarge);
-        CHECK(refresh.busy());
-        CHECK(refresh.start() == RefreshStatus::Busy);
-        client.cancel_requests();
-        disconnected(commands, "overflow");
         CHECK(!refresh.poll());
-        CHECK(!refresh.busy());
-        CHECK(book.snapshot().revision == 1);
-        control(commands, "/release/overflow");
+        CHECK(book.snapshot().revision == 0);
     }
+}
+
+void targeted_cancellation(const std::string& base, kurlyk::HttpClient& commands) {
+    QuoteBook book;
+    kurlyk::HttpClient client;
+    configure(client);
+    KurlykRefresh refresh(book, client, endpoint(base, "/gate/cancel"), {0, 4096, false}, [] { return stamp; });
+    CHECK(refresh.start() == RefreshStatus::Started);
+    requested(commands, "cancel");
+
+    // A native peer on the same client shares its group but has a different ID.
+    auto peer = client.request_with_id("GET", "/peer", {}, {}, "");
+    CHECK(peer.first != 0);
+    requested(commands, "cancel/peer");
+    refresh.cancel();
+    refresh.cancel();
+    CHECK(refresh.busy());
+    CHECK(refresh.start() == RefreshStatus::Busy);
+    const auto cancelled = finish(refresh);
+    CHECK(cancelled.status == RefreshStatus::Cancelled);
+    CHECK(cancelled.http_status == 499);
+    CHECK(cancelled.native_error == kurlyk::utils::make_error_code(kurlyk::utils::ClientError::CancelledByUser));
+    CHECK(!refresh.busy());
+    CHECK(!refresh.poll());
+    disconnected(commands, "cancel");
+    CHECK(book.snapshot().revision == 0);
+    control(commands, "/release/cancel/peer");
+    CHECK(peer.second.wait_for(5s) == std::future_status::ready);
+    const auto response = peer.second.get();
+    CHECK(response && !response->error_code && response->status_code == 200);
+
+    control(commands, "/release/cancel");
+    CHECK(refresh.start() == RefreshStatus::Started);
+    CHECK(finish(refresh).status == RefreshStatus::Updated);
+    CHECK(book.snapshot().revision == 1);
+}
+
+void admission_and_ready_cancel(const std::string& base, kurlyk::HttpClient& commands) {
+    QuoteBook book;
+    kurlyk::HttpClient client;
+    configure(client);
+    client.set_max_in_flight(1);
+    auto provider = endpoint(base, "/gate/admission");
+    int calls = 0;
+    provider.parse = [&](std::string_view body, ts_ms_t at) {
+        ++calls;
+        return cdn_provider().parse(body, at);
+    };
+    KurlykRefresh refresh(book, client, provider, {0, 4096, false}, [] { return stamp; });
+    auto blocker = client.request_with_id("GET", "/peer", {}, {}, "");
+    requested(commands, "admission/peer");
+    CHECK(refresh.start() == RefreshStatus::Started);
+    const auto rejected = refresh.poll();
+    CHECK(rejected && rejected->status == RefreshStatus::NetworkError);
+    CHECK(!rejected->diagnostic.empty());
+    CHECK(!refresh.busy());
+    CHECK(control(commands, "/count/gate/admission") == "0");
+    control(commands, "/release/admission/peer");
+    CHECK(blocker.second.wait_for(5s) == std::future_status::ready);
+    CHECK(!blocker.second.get()->error_code);
+
+    control(commands, "/release/admission");
+    CHECK(refresh.start() == RefreshStatus::Started);
+    CHECK(client.wait_requests_for(5s));
+    refresh.cancel(); // The response is ready, but the host has not consumed it.
+    CHECK(finish(refresh).status == RefreshStatus::Cancelled);
+    CHECK(calls == 0);
+    CHECK(book.snapshot().revision == 0);
+    CHECK(refresh.start() == RefreshStatus::Started);
+    CHECK(finish(refresh).status == RefreshStatus::Updated);
+    CHECK(calls == 1);
+}
+
+void native_body_limit(const std::string& base, kurlyk::HttpClient& commands) {
+    QuoteBook book;
+    const auto bytes = control(commands, "/cdn").size();
+    kurlyk::HttpClient exact;
+    configure(exact);
+    KurlykRefresh ok(book, exact, endpoint(base, "/chunked"), {0, bytes, false}, [] { return stamp; });
+    CHECK(ok.start() == RefreshStatus::Started);
+    CHECK(finish(ok).status == RefreshStatus::Updated);
+    const auto before = book.snapshot();
+
+    for (const std::string path : {"/cdn", "/chunked", "/stream/overflow"}) {
+        const auto count = std::stoi(control(commands, "/count" + path));
+        kurlyk::HttpClient client;
+        configure(client);
+        client.set_retry_attempts(3, 1);
+        auto provider = endpoint(base, path);
+        int calls = 0;
+        provider.parse = [&](std::string_view, ts_ms_t) {
+            ++calls;
+            return ParseResult{};
+        };
+        KurlykRefresh refresh(book, client, provider, {0, bytes - 1, true}, [] { return stamp; });
+        CHECK(refresh.start() == RefreshStatus::Started);
+        const auto result = finish(refresh);
+        CHECK(result.status == RefreshStatus::ResponseTooLarge);
+        CHECK(result.native_error == kurlyk::utils::make_error_code(kurlyk::utils::ClientError::ResponseTooLarge));
+        CHECK(result.http_status == 200);
+        CHECK(result.attempts == 1);
+        CHECK(!refresh.busy());
+        CHECK(!refresh.poll());
+        CHECK(calls == 0);
+        CHECK(book.snapshot().revision == before.revision);
+        CHECK(book.snapshot().quotes[0].rate == before.quotes[0].rate);
+        if (path == "/stream/overflow") disconnected(commands, "overflow");
+        CHECK(std::stoi(control(commands, "/count" + path)) == count + 1);
+    }
+    kurlyk::HttpClient invalid;
+    configure(invalid);
+    KurlykRefresh empty_limit(book, invalid, endpoint(base, "/cdn"), {0, 0, false});
+    CHECK(empty_limit.start() == RefreshStatus::InvalidOptions);
+}
+
+void native_receive_budgets(const std::string& base, kurlyk::HttpClient& commands) {
+    QuoteBook book;
+    CHECK(book.replace_source("cdn:usd", {{"USD", "EUR", 0.7, "cdn:usd"}}) == QuotePublishStatus::Success);
+    const auto before = book.snapshot();
+    constexpr std::size_t small = 8192;
+    constexpr std::size_t large = 1024 * 1024;
+    struct Budget {
+        std::size_t host;
+        std::size_t refresh;
+        std::size_t total;
+    };
+    const Budget budgets[] = {{0, small, 0}, {small, 0, 0}, {0, large, small}};
+    for (const auto& budget : budgets) {
+        const auto count = std::stoi(control(commands, "/count/budget"));
+        CHECK(kurlyk::set_max_total_receive_memory_bytes(budget.total));
+        kurlyk::HttpClient client;
+        configure(client);
+        client.set_retry_attempts(3, 1);
+        client.set_max_receive_memory_bytes(budget.host);
+        auto provider = endpoint(base, "/budget");
+        int calls = 0;
+        provider.parse = [&](std::string_view, ts_ms_t) {
+            ++calls;
+            return ParseResult{};
+        };
+        KurlykRefresh refresh(book, client, provider, {0, large, false, budget.refresh}, [] { return stamp; });
+        CHECK(refresh.start() == RefreshStatus::Started);
+        const auto result = finish(refresh);
+        CHECK(result.status == RefreshStatus::ReceiveMemoryLimitExceeded);
+        CHECK(result.native_error == kurlyk::utils::make_error_code(kurlyk::utils::ClientError::ReceiveMemoryLimitExceeded));
+        CHECK(result.http_status == 200);
+        CHECK(result.attempts == 1);
+        CHECK(calls == 0);
+        CHECK(!refresh.busy());
+        CHECK(!refresh.poll());
+        CHECK(book.snapshot().revision == before.revision);
+        CHECK(book.snapshot().quotes[0].rate == 0.7);
+        CHECK(kurlyk::max_total_receive_memory_bytes() == budget.total);
+        CHECK(kurlyk::peak_receive_memory_bytes() > 0);
+        CHECK(kurlyk::peak_receive_memory_bytes() <= small);
+        CHECK(kurlyk::receive_memory_bytes() == 0);
+        CHECK(kurlyk::set_max_total_receive_memory_bytes(0));
+        CHECK(std::stoi(control(commands, "/count/budget")) == count + 1);
+    }
+
+    kurlyk::HttpClient client;
+    configure(client);
+    client.set_max_receive_memory_bytes(small);
+    KurlykRefresh ok(book, client, endpoint(base, "/budget"), {0, large, false, large}, [] { return stamp; });
+    CHECK(ok.start() == RefreshStatus::Started);
+    CHECK(finish(ok).status == RefreshStatus::Updated);
+    CHECK(book.snapshot().revision == before.revision + 1);
+    CHECK(kurlyk::receive_memory_bytes() == 0);
+}
+
+void shared_receive_budget(const std::string& base, kurlyk::HttpClient& commands) {
+    // Each gated stream sends 4096 bytes then waits. Staging and delivery
+    // charge at least twice that payload, so only one prefix can fit.
+    constexpr std::size_t shared = 16384;
+    CHECK(kurlyk::set_max_total_receive_memory_bytes(shared));
+    QuoteBook book;
+    kurlyk::HttpClient first, second;
+    configure(first);
+    configure(second);
+    const RefreshOptions options{0, 1024 * 1024, false, 65536};
+    KurlykRefresh holding(book, first, endpoint(base, "/stream/holding"), options, [] { return stamp; });
+    KurlykRefresh other(book, second, endpoint(base, "/stream/other", cbr_provider()), options, [] { return stamp; });
+    CHECK(holding.start() == RefreshStatus::Started);
+    const auto deadline = std::chrono::steady_clock::now() + 4s;
+    while (kurlyk::receive_memory_bytes() < shared / 2 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    CHECK(kurlyk::receive_memory_bytes() >= shared / 2);
+    CHECK(other.start() == RefreshStatus::Started);
+    CHECK(finish(other).status == RefreshStatus::ReceiveMemoryLimitExceeded);
+    CHECK(kurlyk::peak_receive_memory_bytes() <= shared);
+    CHECK(kurlyk::receive_memory_bytes() >= shared / 2);
+    CHECK(!holding.poll());
+    holding.cancel();
+    const auto cancelled = finish(holding);
+    CHECK(cancelled.status == RefreshStatus::Cancelled);
+    CHECK(cancelled.native_error == kurlyk::utils::make_error_code(kurlyk::utils::ClientError::CancelledByUser));
+    CHECK(kurlyk::receive_memory_bytes() == 0);
+    CHECK(kurlyk::set_max_total_receive_memory_bytes(0));
+    CHECK(book.snapshot().revision == 0);
+    disconnected(commands, "holding");
+    disconnected(commands, "other");
 }
 
 void concurrent_providers(const std::string& base) {
@@ -415,13 +588,14 @@ void destruction_while_pending(const std::string& base, kurlyk::HttpClient& comm
     auto book = std::make_unique<QuoteBook>();
     kurlyk::HttpClient client;
     configure(client);
+    client.set_timeout(30); // A five-second disconnect check must not pass by timeout.
     auto refresh = std::make_unique<KurlykRefresh>(*book, client, endpoint(base, "/gate/destruction"),
         RefreshOptions{0, 4096, false}, [] { return stamp; });
     CHECK(refresh->start() == RefreshStatus::Started);
     requested(commands, "destruction");
     refresh.reset();
     book.reset();
-    control(commands, "/release/destruction");
+    disconnected(commands, "destruction");
     // Native callbacks retain only fenced operation state, not the destroyed book.
     client.wait_requests();
 
@@ -433,8 +607,7 @@ void destruction_while_pending(const std::string& base, kurlyk::HttpClient& comm
     CHECK(owned_refresh->start() == RefreshStatus::Started);
     requested(commands, "client-destruction");
     owned_refresh.reset();
-    // The native client's host-thread destructor actively cancels the pending
-    // operation; callback-owned fenced state survives both public objects.
+    // The callback can outlive the refresh. Drain it on the owning thread.
     owned_client.reset();
     disconnected(commands, "client-destruction");
     CHECK(surviving_book.snapshot().revision == 0);
@@ -568,6 +741,22 @@ void manual_processing(const std::string& base) {
             return stamp;
         });
         CHECK(refresh.start() == RefreshStatus::Started);
+        refresh.cancel();
+        CHECK(!refresh.poll());
+        CHECK(refresh.busy());
+        const auto cancelled_deadline = std::chrono::steady_clock::now() + 5s;
+        std::optional<RefreshResult> cancelled;
+        while (!cancelled && std::chrono::steady_clock::now() < cancelled_deadline) {
+            kurlyk::process();
+            cancelled = refresh.poll();
+        }
+        CHECK(cancelled && cancelled->status == RefreshStatus::Cancelled);
+        CHECK(cancelled->native_error == kurlyk::utils::make_error_code(kurlyk::utils::ClientError::CancelledByUser));
+        CHECK(!refresh.busy());
+        CHECK(book.snapshot().revision == 0);
+        CHECK(client.in_flight_requests() == 0);
+        completion_on_host = false;
+        CHECK(refresh.start() == RefreshStatus::Started);
         std::optional<RefreshResult> result;
         const auto deadline = std::chrono::steady_clock::now() + 10s;
         while (!result && std::chrono::steady_clock::now() < deadline) {
@@ -606,7 +795,12 @@ int main(int argc, char** argv) {
             refresh_clock_failures(base);
             errors_preserve_book(base);
             native_retry_and_headers(base);
-            timeout_cancel_and_overflow(base, commands);
+            timeout_and_stop(base, commands);
+            targeted_cancellation(base, commands);
+            admission_and_ready_cancel(base, commands);
+            native_body_limit(base, commands);
+            native_receive_budgets(base, commands);
+            shared_receive_budget(base, commands);
             concurrent_providers(base);
             parser_boundary(base);
             destruction_while_pending(base, commands);

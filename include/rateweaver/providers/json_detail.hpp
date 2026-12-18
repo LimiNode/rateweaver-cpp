@@ -1,10 +1,17 @@
 #pragma once
 
+#include <rateweaver/core/types.hpp>
 #include <rateweaver/providers/common.hpp>
 #include <nlohmann/json.hpp>
 
+#include <optional>
 #include <set>
+#include <string>
+#include <string_view>
 #include <vector>
+
+/// \file json_detail.hpp
+/// \brief Shared JSON parsing helpers for the CDN and CBR adapters.
 
 namespace rateweaver {
 namespace provider_detail {

@@ -1,7 +1,8 @@
 #include <rateweaver.hpp>
 
-#include <iostream>
 #include <iomanip>
+#include <iostream>
+#include <vector>
 
 int main() {
     // This is a fictional offline observation, not a current market rate.
