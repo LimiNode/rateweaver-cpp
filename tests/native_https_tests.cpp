@@ -3,8 +3,13 @@
 #include <chrono>
 #include <future>
 #include <iostream>
+#include <memory>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 
 namespace {
 using namespace rateweaver;
@@ -17,7 +22,7 @@ void require(bool condition, const char* message) {
 
 void configure(kurlyk::HttpClient& client, const std::string& ca) {
     client.set_ca_file(ca);
-    client.set_proxy_server("");
+    client.set_direct_connection(true);
     client.set_timeout(3);
     client.set_connect_timeout(2);
     client.set_retry_attempts(1, 0);
@@ -83,7 +88,6 @@ void exercise(const std::string& name, const std::string& url, const std::string
                 after.quotes[0].retrieved_at == before.quotes[0].retrieved_at &&
                 after.quotes[0].source_id == before.quotes[0].source_id, "TLS failure replaced previous quote");
     }
-    client.cancel_requests();
     std::cout << name << ": HttpClient=" << received->error_code.value()
               << " KurlykRefresh=" << result.native_error.value() << " revision=" << after.revision << '\n';
 }

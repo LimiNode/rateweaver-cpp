@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(rateweaver VERSION 0.1.0 LANGUAGES CXX)
+project(rateweaver VERSION 0.1.1 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -117,8 +117,7 @@ if(RATEWEAVER_BUILD_LIVE_SMOKE)
     add_executable(rateweaver_live_providers examples/live_providers.cpp)
     target_link_libraries(rateweaver_live_providers PRIVATE
         rateweaver::kurlyk rateweaver::providers rateweaver::ecb)
-    target_compile_definitions(rateweaver_live_providers PRIVATE
-        KURLYK_AUTO_INIT=0 KURLYK_WEBSOCKET_SUPPORT=0 KURLYK_AUTH_SUPPORT=0 KURLYK_OAUTH_SUPPORT=0)
+    target_compile_definitions(rateweaver_live_providers PRIVATE KURLYK_AUTO_INIT=0)
     enable_testing()
     add_test(NAME rateweaver_live_providers COMMAND rateweaver_live_providers "${RATEWEAVER_LIVE_CA_FILE}")
     set_tests_properties(rateweaver_live_providers PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS live)

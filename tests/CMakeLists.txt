@@ -98,8 +98,7 @@ if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_BUILD_PROVIDERS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(rateweaver_kurlyk_http_tests kurlyk_http_tests.cpp)
     target_link_libraries(rateweaver_kurlyk_http_tests PRIVATE rateweaver::kurlyk rateweaver::providers)
-    target_compile_definitions(rateweaver_kurlyk_http_tests PRIVATE
-        KURLYK_AUTO_INIT=0 KURLYK_WEBSOCKET_SUPPORT=0 KURLYK_AUTH_SUPPORT=0 KURLYK_OAUTH_SUPPORT=0)
+    target_compile_definitions(rateweaver_kurlyk_http_tests PRIVATE KURLYK_AUTO_INIT=0)
     if(RATEWEAVER_ENABLE_ECB)
         target_link_libraries(rateweaver_kurlyk_http_tests PRIVATE rateweaver::ecb)
         target_compile_definitions(rateweaver_kurlyk_http_tests PRIVATE RATEWEAVER_TEST_ECB=1)
@@ -117,7 +116,7 @@ if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_BUILD_PROVIDERS)
     if(TARGET rateweaver_provider_refresh)
         add_test(NAME rateweaver_provider_refresh_example COMMAND Python3::Interpreter
             "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
-            --exe $<TARGET_FILE:rateweaver_provider_refresh> --url-path /etag --timeout 30)
+            --exe $<TARGET_FILE:rateweaver_provider_refresh> --url-path /etag --direct --timeout 30)
         set_tests_properties(rateweaver_provider_refresh_example PROPERTIES TIMEOUT 40)
     endif()
 endif()

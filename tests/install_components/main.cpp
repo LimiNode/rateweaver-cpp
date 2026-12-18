@@ -17,7 +17,9 @@ int main() {
         rateweaver::Provider provider;
         provider.source_id = "installed";
         provider.url = "http://127.0.0.1/";
-        rateweaver::KurlykRefresh refresh(book, client, provider);
+        rateweaver::RefreshOptions options;
+        options.max_receive_memory_bytes = 65536;
+        rateweaver::KurlykRefresh refresh(book, client, provider, options);
         refresh.stop();
         if (refresh.start() != rateweaver::RefreshStatus::Stopped) return 4;
     }
