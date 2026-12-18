@@ -22,6 +22,11 @@ add_test(NAME rateweaver_curl_resolution
 set_tests_properties(rateweaver_curl_resolution PROPERTIES TIMEOUT 90)
 
 if(RATEWEAVER_ENABLE_KURLYK)
+    add_test(NAME rateweaver_kurlyk_package_resolution
+        COMMAND "${CMAKE_COMMAND}" -G "${CMAKE_GENERATOR}"
+            -S "${CMAKE_CURRENT_SOURCE_DIR}/kurlyk_package_resolution"
+            -B "${CMAKE_CURRENT_BINARY_DIR}/kurlyk-package-policy"
+            "-DRATEWEAVER_SOURCE_DIR=${PROJECT_SOURCE_DIR}")
     if(NOT EXISTS "${PROJECT_SOURCE_DIR}/external/kurlyk/external/asio/include/asio.hpp" OR
        NOT EXISTS "${PROJECT_SOURCE_DIR}/external/kurlyk/external/Simple-WebSocket-Server/client_ws.hpp")
         message(FATAL_ERROR "Full kurlyk consumer tests require: git -C external/kurlyk submodule update --init --depth 1 -- external/asio external/Simple-WebSocket-Server")

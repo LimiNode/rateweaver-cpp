@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
-project(rateweaver_curl_resolution_probe LANGUAGES CXX)
+# Only the legacy subproject below builds a real C++ target. Its project()
+# enables CXX. The other cases inspect target properties or reject a mode.
+project(rateweaver_curl_resolution_probe LANGUAGES NONE)
 include("${RATEWEAVER_SOURCE_DIR}/cmake/rateweaverDependencies.cmake")
 set(CMAKE_DISABLE_FIND_PACKAGE_CURL ON)
 set(FETCHCONTENT_FULLY_DISCONNECTED ON)
