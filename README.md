@@ -151,7 +151,8 @@ accounting. RateWeaver uses binary `double`.
 ## Optional HTTP refresh
 
 The [persistent-client example](examples/provider_refresh.cpp) uses one
-host-owned Kurlyk v1.2.0 client. Call `start()` and poll from the host event
+host-owned Kurlyk v1.2.0 client. Configure its sequential rate limit before
+constructing `KurlykRefresh`. Call `start()` and poll from the host event
 loop. Only `Updated` replaces a source. `NotModified` preserves the revision
 and all timestamps. `cancel()` prevents publication and requests nonblocking
 cancellation by ID. `stop()` also prevents future starts. Keep processing

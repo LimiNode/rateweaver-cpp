@@ -2,7 +2,7 @@
 
 The bundled HTTP component pins [Kurlyk v1.2.0](https://github.com/LimiNode/kurlyk/releases/tag/v1.2.0)
 at `509a5fc25139d98e19ccfc8024dfaa8e6cfdcf3d`. This page describes the
-[RateWeaver adapter](../include/rateweaver/runtime/kurlyk_refresh.hpp).
+[RateWeaver adapter](../include/rateweaver/runtime.hpp).
 The [previous audit](https://github.com/LimiNode/rateweaver-cpp/blob/v0.1.0/docs/kurlyk-limitations.md)
 documents v1.1.1 for users of RateWeaver v0.1.0.
 
@@ -13,6 +13,25 @@ One `KurlykRefresh` drives one provider through a dedicated, host-owned
 policy, group and rate-limit handles. Construction configures the provider URL,
 streaming, status 304 and the limits described below. These are persistent
 client defaults. Configure a separate client for a different source.
+
+For a dedicated provider client, configure serialization on the client owner
+before constructing `KurlykRefresh`:
+
+```cpp
+client.set_max_in_flight(0);
+client.set_rate_limit(0, 1000, kurlyk::RateLimitType::RL_GENERAL, true);
+```
+
+The zero request count disables the frequency quota while `sequential == true`
+keeps one request active at a time, including its retries. A request submitted
+while the previous final callback is returning is accepted into Kurlyk's
+pending queue and starts after the sequential token is released. RateWeaver
+does not override a host-owned client's limits in its constructor.
+
+`max_in_flight` has a different purpose. It rejects a submission when the
+client admission cap is reached. Keep it disabled for this serialization
+pattern. `KurlykRefresh::current` still prevents overlapping logical refresh
+operations for one adapter.
 
 `start()` uses the callback overload of
 [`HttpClient::request_with_id`](https://github.com/LimiNode/kurlyk/blob/v1.2.0/include/kurlyk/http/HttpClient.hpp).
