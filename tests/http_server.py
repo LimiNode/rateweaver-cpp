@@ -89,6 +89,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if self.wait_gate(name):
                     self.wfile.write(b"x" * (1024 * 1024 - 4096))
                 return
+            if path == "/budget":
+                self.respond(200, CDN + b" " * 16384)
+                return
             if path == "/chunked":
                 self.send_response(200)
                 self.send_header("Transfer-Encoding", "chunked")
@@ -193,6 +196,7 @@ def main():
     parser.add_argument("--exe", type=pathlib.Path, required=True)
     parser.add_argument("--timeout", type=int, default=90)
     parser.add_argument("--manual", action="store_true")
+    parser.add_argument("--direct", action="store_true")
     parser.add_argument("--url-path", default="")
     arguments = parser.parse_args()
     with FeedServer() as server:
@@ -201,6 +205,8 @@ def main():
         try:
             command = [str(arguments.exe.resolve()),
                        "http://127.0.0.1:" + str(server.server_port) + arguments.url_path]
+            if arguments.direct:
+                command.append("--direct")
             if arguments.manual:
                 command.append("manual")
             result = subprocess.run(command,

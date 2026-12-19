@@ -22,6 +22,11 @@ add_test(NAME rateweaver_curl_resolution
 set_tests_properties(rateweaver_curl_resolution PROPERTIES TIMEOUT 90)
 
 if(RATEWEAVER_ENABLE_KURLYK)
+    add_test(NAME rateweaver_kurlyk_package_resolution
+        COMMAND "${CMAKE_COMMAND}" -G "${CMAKE_GENERATOR}"
+            -S "${CMAKE_CURRENT_SOURCE_DIR}/kurlyk_package_resolution"
+            -B "${CMAKE_CURRENT_BINARY_DIR}/kurlyk-package-policy"
+            "-DRATEWEAVER_SOURCE_DIR=${PROJECT_SOURCE_DIR}")
     if(NOT EXISTS "${PROJECT_SOURCE_DIR}/external/kurlyk/external/asio/include/asio.hpp" OR
        NOT EXISTS "${PROJECT_SOURCE_DIR}/external/kurlyk/external/Simple-WebSocket-Server/client_ws.hpp")
         message(FATAL_ERROR "Full kurlyk consumer tests require: git -C external/kurlyk submodule update --init --depth 1 -- external/asio external/Simple-WebSocket-Server")
@@ -98,8 +103,7 @@ if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_BUILD_PROVIDERS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(rateweaver_kurlyk_http_tests kurlyk_http_tests.cpp)
     target_link_libraries(rateweaver_kurlyk_http_tests PRIVATE rateweaver::kurlyk rateweaver::providers)
-    target_compile_definitions(rateweaver_kurlyk_http_tests PRIVATE
-        KURLYK_AUTO_INIT=0 KURLYK_WEBSOCKET_SUPPORT=0 KURLYK_AUTH_SUPPORT=0 KURLYK_OAUTH_SUPPORT=0)
+    target_compile_definitions(rateweaver_kurlyk_http_tests PRIVATE KURLYK_AUTO_INIT=0)
     if(RATEWEAVER_ENABLE_ECB)
         target_link_libraries(rateweaver_kurlyk_http_tests PRIVATE rateweaver::ecb)
         target_compile_definitions(rateweaver_kurlyk_http_tests PRIVATE RATEWEAVER_TEST_ECB=1)
@@ -117,48 +121,48 @@ if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_BUILD_PROVIDERS)
     if(TARGET rateweaver_provider_refresh)
         add_test(NAME rateweaver_provider_refresh_example COMMAND Python3::Interpreter
             "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
-            --exe $<TARGET_FILE:rateweaver_provider_refresh> --url-path /etag --timeout 30)
+            --exe $<TARGET_FILE:rateweaver_provider_refresh> --url-path /etag --direct --timeout 30)
         set_tests_properties(rateweaver_provider_refresh_example PROPERTIES TIMEOUT 40)
     endif()
 endif()
 
-# Every public header is the first and only include in its own translation
-# unit. This also catches stale domain umbrellas and accidental include order.
+# Each header is the sole include of a C++17 translation unit. Use only its
+# owning component so an unrelated optional dependency cannot mask a bad include.
 file(GLOB_RECURSE public_headers CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/include/*.hpp")
-set(header_sources)
+set(header_components rateweaver providers ecb kurlyk)
+foreach(component IN LISTS header_components)
+    set(headers_${component} "")
+endforeach()
 foreach(header IN LISTS public_headers)
     file(RELATIVE_PATH relative "${PROJECT_SOURCE_DIR}/include" "${header}")
-    if(relative MATCHES "providers/(cdn|cbr|json_detail)" OR relative STREQUAL "rateweaver/providers.hpp")
-        if(NOT RATEWEAVER_BUILD_PROVIDERS)
-            continue()
-        endif()
+    set(component rateweaver)
+    if(relative MATCHES "^rateweaver/providers/(cdn|cbr|json_detail)[.]hpp$" OR
+       relative STREQUAL "rateweaver/providers.hpp")
+        set(component providers)
+    elseif(relative STREQUAL "rateweaver/providers/ecb.hpp")
+        set(component ecb)
+    elseif(relative STREQUAL "rateweaver/runtime.hpp" OR relative MATCHES "^rateweaver/runtime/")
+        set(component kurlyk)
     endif()
-    if(relative MATCHES "providers/ecb" AND NOT RATEWEAVER_ENABLE_ECB)
-        continue()
-    endif()
-    if((relative STREQUAL "rateweaver/runtime.hpp" OR relative MATCHES "runtime/kurlyk")
-       AND NOT RATEWEAVER_ENABLE_KURLYK)
+    if(NOT TARGET rateweaver::${component})
         continue()
     endif()
     string(MAKE_C_IDENTIFIER "${relative}" identifier)
     set(source "${CMAKE_CURRENT_BINARY_DIR}/headers/${identifier}.cpp")
     file(CONFIGURE OUTPUT "${source}" CONTENT "#include <${relative}>\n" @ONLY)
-    list(APPEND header_sources "${source}")
+    list(APPEND headers_${component} "${source}")
 endforeach()
-add_library(rateweaver_public_headers OBJECT ${header_sources})
-target_link_libraries(rateweaver_public_headers PRIVATE rateweaver::rateweaver)
-set_target_properties(rateweaver_public_headers PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
-if(RATEWEAVER_BUILD_PROVIDERS)
-    target_link_libraries(rateweaver_public_headers PRIVATE rateweaver::providers)
-endif()
-if(RATEWEAVER_ENABLE_ECB)
-    target_link_libraries(rateweaver_public_headers PRIVATE rateweaver::ecb)
-endif()
-if(RATEWEAVER_ENABLE_KURLYK)
-    target_link_libraries(rateweaver_public_headers PRIVATE rateweaver::kurlyk)
-    target_compile_definitions(rateweaver_public_headers PRIVATE
-        KURLYK_AUTO_INIT=0 KURLYK_WEBSOCKET_SUPPORT=0 KURLYK_AUTH_SUPPORT=0 KURLYK_OAUTH_SUPPORT=0)
-endif()
+
+add_custom_target(rateweaver_public_headers ALL)
+foreach(component IN LISTS header_components)
+    if(headers_${component})
+        set(target rateweaver_headers_${component})
+        add_library(${target} OBJECT ${headers_${component}})
+        target_link_libraries(${target} PRIVATE rateweaver::${component})
+        set_target_properties(${target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+        add_dependencies(rateweaver_public_headers ${target})
+    endif()
+endforeach()
 
 if(RATEWEAVER_INSTALL)
     add_test(NAME rateweaver_installed_consumer

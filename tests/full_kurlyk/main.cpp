@@ -2,8 +2,12 @@
 
 #include <chrono>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 
 #if !KURLYK_HTTP_SUPPORT || !KURLYK_WEBSOCKET_SUPPORT || !KURLYK_AUTH_SUPPORT || !KURLYK_OAUTH_SUPPORT || KURLYK_AUTO_INIT
 #error Full host features must survive RateWeaver integration
@@ -22,7 +26,7 @@ int main(int argc, char** argv) {
         {
             QuoteBook book;
             kurlyk::HttpClient client;
-            client.set_proxy_server("");
+            client.set_direct_connection(true);
             client.set_timeout(3);
             client.set_retry_attempts(1, 0);
             Provider provider{"host", std::string(argv[1]) + "/cdn", [](std::string_view body, ts_ms_t at) {
@@ -45,7 +49,6 @@ int main(int argc, char** argv) {
                 std::this_thread::sleep_for(1ms);
             if (!result || result->status != RefreshStatus::Updated || book.snapshot().revision != 1)
                 throw std::runtime_error("full host native refresh failed");
-            client.cancel_requests();
         }
         kurlyk::deinit();
         std::cout << "full upstream kurlyk: C++17, two translation units, one runtime, HTTP and WebSocket lifecycle passed\n";

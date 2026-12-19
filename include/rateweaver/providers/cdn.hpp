@@ -1,14 +1,24 @@
 #pragma once
 
+#include <rateweaver/core/currency.hpp>
+#include <rateweaver/core/types.hpp>
+#include <rateweaver/providers/common.hpp>
 #include <rateweaver/providers/json_detail.hpp>
 
+#include <optional>
 #include <set>
 #include <stdexcept>
-#include <utility>
+#include <string>
+#include <string_view>
+
+/// \file cdn.hpp
+/// \brief JSON adapter for the daily currency feed on jsDelivr.
 
 namespace rateweaver {
 
 /// \brief Uses the CDN rate date as day-resolution applicability at UTC midnight.
+/// \param base Currency code normalized to uppercase for quote pairs.
+/// \throws std::invalid_argument If the normalized base is not a feed identifier.
 inline Provider cdn_provider(std::string base = "USD") {
     base = normalize_currency_code(base);
     if (!provider_detail::is_feed_currency(base)) throw std::invalid_argument("Invalid CDN base currency");

@@ -1,12 +1,21 @@
 #pragma once
 
+#include <rateweaver/core/currency.hpp>
+#include <rateweaver/core/types.hpp>
 #include <rateweaver/providers/common.hpp>
 #include <pugixml.hpp>
 
 #include <charconv>
+#include <cstddef>
+#include <optional>
 #include <set>
+#include <string>
+#include <string_view>
 #include <system_error>
-#include <utility>
+#include <vector>
+
+/// \file ecb.hpp
+/// \brief XML adapter for the European Central Bank daily reference rates.
 
 namespace rateweaver {
 namespace provider_detail {

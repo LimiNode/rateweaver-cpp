@@ -1,3 +1,44 @@
+## v0.1.1 qualification (2026-12-18)
+
+This section records the qualification of RateWeaver v0.1.1 with Kurlyk
+v1.2.0.
+
+| Profile | Result |
+| --- | --- |
+| MinGW Release, PREBUILT curl 8.24.0, proxy variables set | 13/13 |
+| MinGW Release, SOURCE curl 8.24.0 | 13/13 |
+| MinGW Debug, PREBUILT curl 8.24.0 | 13/13 |
+| MSVC Release, SOURCE curl with Schannel | 13/13 |
+| Core-only MinGW Release | 6/6 |
+| Linux Release, SOURCE curl with OpenSSL | 13/13 |
+| HTTP integration repeat | 5/5 native and 5/5 manual |
+| Installed relocated consumers | Core plus all enabled components passed |
+| Full Kurlyk host probe | HTTP and WebSocket shared one runtime |
+| Public header probes | Core 12, providers 4, ECB 1, Kurlyk 2 |
+
+The native series covered request-ID cancellation, cancellation reasons,
+active peer disconnect, same-client request isolation, admission refusal,
+exact decoded body limits, per-attempt and shared receive budgets, retry,
+ETag/304, manual processing, shutdown fencing, previous-book preservation,
+and the persistent-client example. No network endpoint was required.
+
+The CMake-only resolver probes also cover host-target precedence, SYSTEM,
+PREBUILT and SOURCE selection, old Windows curl rejection, stale Kurlyk
+1.1.1 package rejection and compatible Kurlyk 1.2.0 selection. The MSVC
+resolver completed in 17 seconds after removing repeated compiler detection
+from non-compiling policy fixtures.
+
+Architecture and API findings are recorded in [the review](architecture-review.md).
+The Russian localization is [README-RU.md](../README-RU.md).
+
+The agreed qualification excludes allocation-fault injection, additional
+memory-safety research, and repeated ASan/UBSan/LSan qualification. Existing
+standard sanitizer jobs remain accepted as their actual CI coverage. TSan,
+functional receive-budget checks, normal concurrency and shutdown, native
+HTTP compatibility, performance follow-up and v1.1.1 behavioral compatibility
+remain ordinary engineering checks. Merge, tag and release require separate
+acceptance.
+
 # Standalone foundation validation
 
 ## Release qualification handoff (2026-12-15)

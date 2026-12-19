@@ -12,6 +12,7 @@
 #include <string>
 #include <thread>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -493,6 +494,36 @@ void last_known_preserves_rejection() {
     CHECK(selected.usage[0] == QuoteUsage::Normal && selected.usage[1] == QuoteUsage::LastKnownFallback);
 }
 
+void router_graph_ownership() {
+    const auto options = router_options();
+    QuoteGraph graph(std::vector<Quote>{quote("USD", "EUR", 2)});
+    RateRouter borrowed(graph, options);
+    graph = QuoteGraph(std::vector<Quote>{quote("USD", "EUR", 3)});
+    CHECK(borrowed.convert(10, "USD", "EUR").amount == 30);
+
+    const auto owned = [&] {
+        RateRouter router(std::move(graph), options);
+        graph = QuoteGraph(std::vector<Quote>{quote("USD", "EUR", 4)});
+        CHECK(router.convert(10, "USD", "EUR").amount == 30);
+        return RateRouter(router);
+    }();
+    CHECK(owned.convert(10, "USD", "EUR").amount == 30);
+    CHECK(owned.diagnose_pair("USD", "EUR").aggregation.rate == 3);
+
+    const auto const_graph = []() -> const QuoteGraph {
+        return QuoteGraph(std::vector<Quote>{quote("USD", "EUR", 5)});
+    };
+    RateRouter retained(const_graph(), options);
+    RateRouter moved(std::move(retained));
+    CHECK(moved.convert(10, std::vector<std::string>{"USD", "EUR"}).amount == 50);
+
+    QuoteBook book;
+    CHECK(book.replace_source("feed", {quote("USD", "EUR", 6)}) == QuotePublishStatus::Success);
+    RateRouter snapshot(QuoteGraph(book.snapshot()), options);
+    book.clear();
+    CHECK(snapshot.convert(10, "USD", "EUR").amount == 60);
+}
+
 void routing_contract() {
     QuoteGraph graph(std::vector<Quote>{quote("USD", "EUR", 2), quote("EUR", "GBP", 3),
         quote("USD", "AUD", 4), quote("AUD", "GBP", 5)});
@@ -516,6 +547,10 @@ void routing_contract() {
     CHECK(!result && result.status == ConversionStatus::NoRoute && !result.amount);
     result = router.convert(10, "usd", "USD");
     CHECK(result && result.amount == 10 && result.route.empty());
+    CHECK(!graph.has_currency("ZZZ"));
+    CHECK(router.convert(-5, " zzz ", "ZZZ").amount == -5);
+    CHECK(router.convert(0, std::vector<std::string>{"ZZZ"}).amount == 0);
+    CHECK(!router.convert(10, "?bad", "?bad"));
     CHECK(router.convert(10, "", "USD").status == ConversionStatus::InvalidCurrency);
     CHECK(router.convert(std::numeric_limits<double>::quiet_NaN(), "USD", "EUR").status == ConversionStatus::InvalidAmount);
     result = router.convert(10, std::vector<std::string>{"USD", "EUR", "GBP"});
@@ -599,6 +634,7 @@ int main() {
         routing_diagnostics();
         policy_contract();
         last_known_preserves_rejection();
+        router_graph_ownership();
         routing_contract();
         concurrent_publication();
         std::cout << "core: " << checks << " checks passed\n";

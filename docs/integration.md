@@ -19,7 +19,7 @@ Installed consumers discover dependencies independently:
 
 ```cmake
 find_package(TimeShield 2.0 CONFIG REQUIRED)
-find_package(rateweaver 0.1 CONFIG REQUIRED COMPONENTS providers ecb kurlyk)
+find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS providers ecb kurlyk)
 target_link_libraries(my_application PRIVATE
     rateweaver::providers rateweaver::ecb rateweaver::kurlyk)
 ```
@@ -32,8 +32,10 @@ For MinGW x64, `RATEWEAVER_CURL_MODE=AUTO` tries an installed curl before
 the pinned prebuilt fallback. `PREBUILT` selects that binary directly; `SOURCE`
 selects the source submodule. An existing `CURL::libcurl` wins in every mode.
 Hosts supplying `kurlyk::kurlyk` also retain its feature definitions and
-dependency graph. RateWeaver does not fetch a second curl, change client
-timeouts/retries/limits, or copy/install host-owned curl artifacts.
+dependency graph. RateWeaver does not fetch another curl or install host-owned curl
+artifacts. A host-provided target must expose Kurlyk v1.2.0 or a compatible
+later version. Configure timeouts, retries and rate limits on the client.
+The refresh constructor sets its own body limit and can set a receive budget.
 
 ### Shared curl deployment and TLS trust
 
@@ -43,7 +45,7 @@ imported runtime DLL beside their executables automatically. Consumers own
 their executable directory and opt in to the exported CMake helper:
 
 ```cmake
-find_package(rateweaver CONFIG REQUIRED COMPONENTS kurlyk)
+find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS kurlyk)
 add_executable(my_application main.cpp)
 target_link_libraries(my_application PRIVATE rateweaver::kurlyk)
 rateweaver_copy_runtime_dlls(my_application)
@@ -62,13 +64,13 @@ HTTP shim and prebuilt curl. Separate relocated prefixes work through
 `CMAKE_PREFIX_PATH`, without build-machine DLL paths in the installed package.
 
 The prebuilt backend is LibreSSL. Direct curl probes used native Windows
-ROOT/CA trust stores successfully, but kurlyk v1.1.1 always sets `CURLOPT_CAINFO`
+ROOT/CA trust stores successfully. On Windows, Kurlyk v1.2.0 sets `CURLOPT_CAINFO`
 to the client's configured CA file or to adjacent `curl-ca-bundle.crt` when the
 setting is empty. The pinned package omits that bundle. For kurlyk HTTPS,
 configure a trusted bundle with `HttpClient::set_ca_file()` or deploy
 `curl-ca-bundle.crt` beside the executable; direct curl's native-store success
 does not establish kurlyk's default HTTPS trust. RateWeaver does not disable
-certificate verification or change the host's client settings. For the opt-in
+certificate verification or replace the host's TLS settings. For the opt-in
 live example, set `RATEWEAVER_LIVE_CA_FILE=/path/to/cacert.pem`.
 
 ## Host lifecycle
@@ -112,27 +114,39 @@ Those clocks are separate from native HTTP limits. Busy starts cannot overlap
 one provider's request. A successful poll publishes one complete validated
 source snapshot. Failure preserves the previous snapshot.
 
-`cancel()` fences the current publication; `stop()` is terminal. Native client
-cancellation owns actual I/O and exposes a waiting barrier. Invoke it from the
-owning host thread, outside callbacks and RateWeaver locks. Keep clock captures
-alive through native callbacks. In manual mode, pump `process()` until requests
-drain before using waiting barriers or destroying clients. Stop the host runtime
-with `deinit()` after normal client teardown, or deliberately stop/join it while
-operations are fenced. The [provider guide](providers.md) and
-[kurlyk audit](kurlyk-limitations.md) document the remaining constraints.
+`cancel()` blocks publication of the current attempt and asks Kurlyk to
+cancel its request by ID. `stop()` also disables subsequent starts. Both
+return without waiting for the transport. The host can keep using its
+event loop and consume the terminal result with `poll()`. Keep clock captures
+alive through callback completion. In manual mode, pump `kurlyk::process()`
+until pending work drains. Destroy clients on the owning thread before
+`kurlyk::deinit()`. A host that needs a native completion barrier can use
+`wait_requests_for()` outside callbacks while a worker is running.
+
+For a loopback service that must bypass proxy settings, explicitly call
+`client.set_direct_connection(true)`. External providers inherit the
+application's proxy policy. See the [provider guide](providers.md) and
+[Kurlyk integration notes](kurlyk-limitations.md).
 
 ## Conversion input and output
 
 Capture one `QuoteBook::Snapshot` and construct an immutable `QuoteGraph` for a
-consistent valuation. Supply each finite amount, known source currency, target
-currency and valuation timestamp. Choose explicit maximum age, future-skew,
+consistent valuation. A router borrowing a named graph must stop using it
+before it is destroyed or reassigned. Constructing a router directly from
+`QuoteGraph(book.snapshot())` retains the temporary. Passing `std::move(graph)`
+transfers the graph into shared storage. Copies of the router share the
+retained graph. Supply a finite amount, source and target codes, and valuation
+time. Choose explicit maximum age, future-skew,
 source/quorum and fallback policies before converting financial values.
 
 `ConversionResult::status` describes the outcome. `amount` is present only on
 success; valid zero and negative amounts are supported. Never replace an
 unavailable result with the original number under a target-currency label.
-Identity conversion requires a known, valid source identifier equal to the
-target; an unknown currency is not native currency.
+Identity conversion accepts equal valid normalized codes without graph
+membership. A one-element explicit route has the same behavior. Verify
+membership with `graph.has_currency(normalize_currency_code(code))` if required.
+A missing source code is invalid. The host must identify the original currency
+before calling the router.
 
 The ordered route owns each contributing quote, source ID, direction,
 timestamps, `QuoteOrigin` and `QuoteUsage`. `Observed` identifies a source
@@ -206,7 +220,9 @@ host target wins, so updating a library's fallback does not silently replace a
 host's existing curl. Review that host pin separately before deployment.
 
 Keep the previous QuoteBook snapshot on provider failure and apply explicit
-freshness/unavailable policies at valuation. Accepted-body rejection and
-publication cancellation do not establish hard retained-memory or nonwaiting
-native-cancellation guarantees. The separate upstream proposal owns those
-extensions; they are not prerequisites for using the pure Core component.
+freshness and availability rules at valuation. The host sets the engine-wide
+receive budget before starting HTTP work. A per-attempt limit is optional.
+These budgets cover receive staging only. Include retained responses, parser
+allocations and snapshots in your own process sizing. A limit failure is
+terminal and requires no group cancellation. See the [budget and lifecycle
+contract](kurlyk-limitations.md) for precise scope.

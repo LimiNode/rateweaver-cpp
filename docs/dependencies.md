@@ -2,7 +2,7 @@
 
 Source dependencies are Git submodules pinned to published releases. Initialize
 only those required by the chosen features at the recorded superproject commit.
-Do not use `--remote`; the gitlinks, not a dependency's default branch, are authoritative.
+Use the recorded gitlinks. Avoid `--remote` when reproducing this build.
 The HTTP-only library does not require kurlyk's WebSocket dependencies. Native
 validation additionally initializes its pinned Asio and Simple-WebSocket-Server
 submodules to exercise a genuine full-client host; other nested submodules are
@@ -12,7 +12,7 @@ configure, not during CTest.
 | Submodule | Release | Exact commit | Used by |
 | --- | --- | --- | --- |
 | `external/time-shield-cpp` | v2.0.0 | `d5f1203f24341e4146af35d5bb36e762056d181f` | Required Core types, UTC/monotonic clocks, calendar conversion |
-| `external/kurlyk` | v1.1.1 | `b62cd53f672c47b74bb14d762ea9dc59a9df19ce` | Optional native async refresh |
+| `external/kurlyk` | v1.2.0 | `509a5fc25139d98e19ccfc8024dfaa8e6cfdcf3d` | Optional native async refresh |
 | `external/json` | v3.12.0 | `55f93686c01528224f448c19128836e7df245f72` | Optional CDN/CBR JSON parsers |
 | `external/pugixml` | v1.16 | `c8033ce9d039e7f9d134877c363397b3cfe20816` | Optional ECB XML parser |
 | `external/curl` | curl-8_24_0 | `e84766b621302deca6061aa5687a24e73bfaabbe` | Optional `SOURCE` libcurl build; not needed for MinGW `PREBUILT` |
@@ -26,10 +26,10 @@ links `time_shield::time_shield` transitively. Installed Core consumers discover
 `TimeShield >= 2.0` unless the host already supplies that target. No header-path
 probing or alternate clock/calendar implementation chooses a different major.
 
-Release qualification at `e0ad27f87cbe67ecf954994ea0382a0cb5327bad` verified
-these source gitlinks and the binary/test pins below. The 2026-12-15
-[clean acquisition check](validation.md#clean-dependency-acquisition) obtained
-them without substituting refs. Report-only follow-ups do not change this graph.
+The v0.1.1 release updates only the Kurlyk gitlink from the v0.1.0 release.
+The [original acquisition check](validation.md#clean-dependency-acquisition)
+records the previous graph. The [current qualification](validation.md)
+covers the new Kurlyk client with the same curl, TLS and parser dependencies.
 
 ## Bundled standalone
 
@@ -75,9 +75,7 @@ The shared ecosystem snapshot is
 at `6b3207decfb4a7b04b086ab47eb186e6784edf0c`. It preserves all 367 files of
 the official archive byte for byte, plus qualification evidence. RateWeaver
 uses its `include/curl/`, `lib/libcurl.dll.a` and `bin/libcurl-x64.dll`.
-The previous 8.22.0 repository and immutable commit remain unchanged. The
-coordinated kurlyk dependency update uses this same new snapshot; the pinned
-kurlyk v1.1.1 source remains unchanged and receives RateWeaver's host curl target.
+The Kurlyk v1.2.0 full-client test reuses the same host curl target.
 An offline configure can provide `FETCHCONTENT_SOURCE_DIR_RW_CURL`.
 
 Official archive:
@@ -154,13 +152,16 @@ Use `find_package(rateweaver CONFIG REQUIRED)` for Core; select components
 `providers`, `ecb`, `kurlyk` as needed. The consumer discovers dependencies in
 their own prefixes; RateWeaver exports no absolute source include directory.
 The optional HTTP component accepts an existing native kurlyk target/package or
-the separately named `RateWeaverKurlykHttp` package. Installing the complete
+the separately named `RateWeaverKurlykHttp` package. Both package searches
+require version 1.2.0 or a compatible later version. When the application
+provides an existing target, it must expose Kurlyk 1.2.0 request IDs,
+asynchronous cancellation and receive limits. Installing the complete
 bundled build also installs its enabled dependencies; the `RateWeaver` install
 component isolates the library so dependencies can occupy separate prefixes.
 
 See [validation](validation.md) for bundled, existing-target and relocated
-cross-prefix consumer checks, and the [kurlyk v1.1.1 audit](kurlyk-limitations.md)
-for remaining runtime resource/cancellation constraints.
+cross-prefix consumer checks, and the [Kurlyk v1.2.0 contract](kurlyk-limitations.md)
+for native cancellation and receive budgets.
 
 Native consumer validation additionally uses kurlyk's own gitlinks for Asio
 `03cf5f86a780dd102f1cdd3a59d1244d12143e46` and Simple-WebSocket-Server

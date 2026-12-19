@@ -1,6 +1,7 @@
 #pragma once
 
 #include <rateweaver/core/currency.hpp>
+#include <rateweaver/core/types.hpp>
 #include <time_shield/text/time_parser.hpp>
 
 #include <cstddef>
@@ -9,6 +10,9 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+/// \file common.hpp
+/// \brief Provider and parse contracts shared by JSON, XML and custom feeds.
 
 namespace rateweaver {
 
@@ -22,6 +26,7 @@ struct ParseResult {
     std::size_t rejected_entries = 0;
     std::string diagnostic;
 
+    /// \brief Accepts nonempty successful or partial parses. Publication has its own policy.
     explicit operator bool() const noexcept {
         return (status == ParseStatus::Success || status == ParseStatus::Partial) &&
                !quotes.empty();
@@ -30,8 +35,9 @@ struct ParseResult {
 
 /// \brief Describes a feed without owning HTTP execution or quote storage.
 struct Provider {
-    std::string source_id;
-    std::string url;
+    std::string source_id; ///< Key shared by every quote in one published batch.
+    std::string url;       ///< Absolute feed URL for the optional HTTP adapter.
+    /// \brief Synchronous parser. The body view is valid only during this call.
     std::function<ParseResult(std::string_view, ts_ms_t)> parse;
 };
 
