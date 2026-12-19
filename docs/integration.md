@@ -19,7 +19,7 @@ Installed consumers discover dependencies independently:
 
 ```cmake
 find_package(TimeShield 2.0 CONFIG REQUIRED)
-find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS providers ecb kurlyk)
+find_package(rateweaver 0.2.0 CONFIG REQUIRED COMPONENTS providers ecb kurlyk)
 target_link_libraries(my_application PRIVATE
     rateweaver::providers rateweaver::ecb rateweaver::kurlyk)
 ```
@@ -45,7 +45,7 @@ imported runtime DLL beside their executables automatically. Consumers own
 their executable directory and opt in to the exported CMake helper:
 
 ```cmake
-find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS kurlyk)
+find_package(rateweaver 0.2.0 CONFIG REQUIRED COMPONENTS kurlyk)
 add_executable(my_application main.cpp)
 target_link_libraries(my_application PRIVATE rateweaver::kurlyk)
 rateweaver_copy_runtime_dlls(my_application)
@@ -203,6 +203,49 @@ model and [persistent refresh](../examples/provider_refresh.cpp) for lifecycle;
 the live provider smoke remains a separate opt-in diagnostic.
 
 ## Qualification for an existing engine host
+
+## RateService facade
+
+`RateService` is an optional composition layer over `QuoteBook`, `QuoteGraph`,
+`RateRouter`, `HttpClient` and `KurlykRefresh`. Enable
+`RATEWEAVER_ENABLE_KURLYK` and link `rateweaver::service` when it is needed.
+The core target remains independent of HTTP dependencies.
+
+The application owns the global Kurlyk runtime. The service never calls
+`kurlyk::init`, `kurlyk::process` or `kurlyk::deinit`.
+
+Manual integration uses the application's existing loop:
+
+```cpp
+kurlyk::init(false);
+rateweaver::RateService service;
+service.add_provider(rateweaver::cdn_provider("USD"));
+while (running) {
+    kurlyk::process();
+    service.process();
+}
+service.stop();
+kurlyk::deinit();
+```
+
+Background integration is intended for small programs:
+
+```cpp
+kurlyk::init(true);
+rateweaver::RateService service;
+service.add_provider(rateweaver::cdn_provider("USD"));
+service.start();
+// application work
+service.stop();
+kurlyk::deinit();
+```
+
+The first refresh is attempted on the first `process()` iteration. Providers
+must be registered before processing starts. `process()` and the service worker
+share one serialized implementation. `stop()` is terminal and idempotent. A
+second `start()` after `stop()` is rejected. User callbacks run on the manual
+caller thread or the service worker after service locks have been released.
+They may call conversion methods and `stop()`.
 
 Configure a single compatible Time Shield 2, JSON/XML, CURL and native kurlyk
 target graph before adding RateWeaver. Reuse `kurlyk::kurlyk` with its existing

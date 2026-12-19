@@ -11,6 +11,11 @@ function(rateweaver_test target source)
     set_tests_properties(${target} PROPERTIES TIMEOUT 30)
 endfunction()
 
+set(rateweaver_test_config "${CMAKE_BUILD_TYPE}")
+if(NOT rateweaver_test_config)
+    set(rateweaver_test_config Release)
+endif()
+
 rateweaver_test(rateweaver_core_tests core_tests.cpp)
 rateweaver_test(rateweaver_odr_test "odr_main.cpp;odr_peer.cpp")
 
@@ -78,7 +83,7 @@ add_test(NAME rateweaver_superproject
     COMMAND ${CMAKE_COMMAND}
         "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}" "-DBUILD_DIR=${PROJECT_BINARY_DIR}"
         "-DGENERATOR=${CMAKE_GENERATOR}" "-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
-        "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCONFIG=$<CONFIG>"
+        "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCONFIG=${rateweaver_test_config}"
         "-DDEPENDENCY_CONFIG=${PROJECT_BINARY_DIR}/dependency-test-config.cmake"
         "-DHOST_JSON=${RATEWEAVER_BUILD_PROVIDERS}" "-DHOST_ECB=${RATEWEAVER_ENABLE_ECB}"
         "-DHOST_KURLYK=${RATEWEAVER_ENABLE_KURLYK}"
@@ -101,6 +106,19 @@ endif()
 
 if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_BUILD_PROVIDERS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(rateweaver_service_tests service_tests.cpp)
+    target_link_libraries(rateweaver_service_tests PRIVATE rateweaver::service rateweaver::providers)
+    target_compile_definitions(rateweaver_service_tests PRIVATE KURLYK_AUTO_INIT=0)
+    set_target_properties(rateweaver_service_tests PROPERTIES
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+    add_test(NAME rateweaver_service_manual COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
+        --exe $<TARGET_FILE:rateweaver_service_tests> --url-path /cdn --timeout 20 --manual)
+    set_tests_properties(rateweaver_service_manual PROPERTIES TIMEOUT 30)
+    add_test(NAME rateweaver_service_background COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
+        --exe $<TARGET_FILE:rateweaver_service_tests> --url-path /cdn --timeout 20)
+    set_tests_properties(rateweaver_service_background PROPERTIES TIMEOUT 30)
     add_executable(rateweaver_kurlyk_http_tests kurlyk_http_tests.cpp)
     target_link_libraries(rateweaver_kurlyk_http_tests PRIVATE rateweaver::kurlyk rateweaver::providers)
     target_compile_definitions(rateweaver_kurlyk_http_tests PRIVATE KURLYK_AUTO_INIT=0)
@@ -129,7 +147,7 @@ endif()
 # Each header is the sole include of a C++17 translation unit. Use only its
 # owning component so an unrelated optional dependency cannot mask a bad include.
 file(GLOB_RECURSE public_headers CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/include/*.hpp")
-set(header_components rateweaver providers ecb kurlyk)
+set(header_components rateweaver providers ecb kurlyk service)
 foreach(component IN LISTS header_components)
     set(headers_${component} "")
 endforeach()
@@ -141,6 +159,8 @@ foreach(header IN LISTS public_headers)
         set(component providers)
     elseif(relative STREQUAL "rateweaver/providers/ecb.hpp")
         set(component ecb)
+    elseif(relative STREQUAL "rateweaver/service.hpp")
+        set(component service)
     elseif(relative STREQUAL "rateweaver/runtime.hpp" OR relative MATCHES "^rateweaver/runtime/")
         set(component kurlyk)
     endif()
@@ -175,7 +195,7 @@ if(RATEWEAVER_INSTALL)
             "-DGENERATOR=${CMAKE_GENERATOR}"
             "-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
             "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
-            "-DCONFIG=$<CONFIG>"
+            "-DCONFIG=${rateweaver_test_config}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/installed_consumer.cmake")
     set_tests_properties(rateweaver_installed_consumer PROPERTIES TIMEOUT 300)
     if(RATEWEAVER_BUILD_PROVIDERS OR RATEWEAVER_ENABLE_ECB OR RATEWEAVER_ENABLE_KURLYK)
@@ -189,8 +209,9 @@ if(RATEWEAVER_INSTALL)
                 "-DCONSUMER_TYPE=components"
                 "-DCONSUME_JSON=${RATEWEAVER_BUILD_PROVIDERS}" "-DCONSUME_ECB=${RATEWEAVER_ENABLE_ECB}"
                 "-DCONSUME_KURLYK=${RATEWEAVER_ENABLE_KURLYK}"
+                "-DCONSUME_SERVICE=${RATEWEAVER_ENABLE_KURLYK}"
                 "-DGENERATOR=${CMAKE_GENERATOR}" "-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
-                "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCONFIG=$<CONFIG>"
+                "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCONFIG=${rateweaver_test_config}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/installed_consumer.cmake")
         set_tests_properties(rateweaver_installed_components PROPERTIES TIMEOUT 300)
     endif()

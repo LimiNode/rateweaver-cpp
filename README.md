@@ -75,7 +75,7 @@ and install commands. For an installed consumer, put the installation prefix
 on `CMAKE_PREFIX_PATH` and link the target.
 
 ```cmake
-find_package(rateweaver 0.1.1 CONFIG REQUIRED)
+find_package(rateweaver 0.2.0 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE rateweaver::rateweaver)
 ```
 
@@ -91,9 +91,10 @@ RateWeaver. Compatible host targets always take precedence. See the
 | CDN and CBR JSON | `<rateweaver/providers.hpp>` | `rateweaver::providers` | `RATEWEAVER_BUILD_PROVIDERS` |
 | ECB XML | `<rateweaver/providers/ecb.hpp>` | `rateweaver::ecb` | `RATEWEAVER_ENABLE_ECB` |
 | HTTP refresh | `<rateweaver/runtime.hpp>` | `rateweaver::kurlyk` | `RATEWEAVER_ENABLE_KURLYK` |
+| Provider service facade | `<rateweaver/service.hpp>` | `rateweaver::service` | `RATEWEAVER_ENABLE_KURLYK` |
 
 Optional components default to off. Request the corresponding installed
-components by name, e.g. `find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS providers kurlyk)`.
+components by name, e.g. `find_package(rateweaver 0.2.0 CONFIG REQUIRED COMPONENTS providers service)`.
 For narrower offline includes use `<rateweaver/core.hpp>`,
 `<rateweaver/aggregation.hpp>` or `<rateweaver/routing.hpp>`.
 
@@ -184,3 +185,21 @@ and the [dated curl qualification](docs/dependencies.md#curl-version-and-securit
 - [Architecture and API review](docs/architecture-review.md) and [implementation inventory](docs/implementation-inventory.md)
 - [Validation results](docs/validation.md) and [optional live smoke](examples/live_providers.cpp)
 - [Development guidelines](AGENTS.md) and [MIT license](LICENSE)
+
+## RateService facade
+
+The optional `<rateweaver/service.hpp>` facade owns one `HttpClient` and one
+`KurlykRefresh` per provider, publishes immutable `QuoteGraph` snapshots, and
+provides `convert`, `get_rate`, `snapshot` and `is_ready`. Link
+`rateweaver::service` after enabling `RATEWEAVER_ENABLE_KURLYK`. The core target
+remains independent of HTTP and JSON.
+
+The application still owns the global Kurlyk runtime. In a manual loop call
+`kurlyk::process()` followed by `service.process()`. In a small standalone
+program call `kurlyk::init(true)`, register providers, and call `service.start()`.
+`RateService::process()` never calls `kurlyk::process()` itself. The first
+refresh is attempted immediately, provider registration ends when processing
+starts, callbacks run after internal locks are released, and `stop()` is
+terminal and idempotent. `get_rate()` returns `std::optional<double>` when no
+usable route exists. See [integration](docs/integration.md) and the
+[v0.2.0 notes](docs/release-notes-v0.2.0.md).

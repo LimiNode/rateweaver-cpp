@@ -7,6 +7,9 @@
 #if CONSUME_KURLYK
 #include <rateweaver/runtime/kurlyk_refresh.hpp>
 #endif
+#if CONSUME_SERVICE
+#include <rateweaver/service.hpp>
+#endif
 
 int main() {
 #if CONSUME_KURLYK
@@ -37,6 +40,11 @@ int main() {
     const auto ecb = rateweaver::ecb_provider().parse(
         R"(<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref"><Cube><Cube time="2024-01-02"><Cube currency="USD" rate="1.25"/></Cube></Cube></gesmes:Envelope>)", 1704153600100LL);
     if (!ecb || ecb.quotes.front().rate != 1.25) return 3;
+#endif
+#if CONSUME_SERVICE
+    rateweaver::RateService service;
+    if (service.is_ready() || service.is_running()) return 5;
+    service.stop();
 #endif
     return 0;
 }

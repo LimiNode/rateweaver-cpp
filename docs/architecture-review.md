@@ -92,3 +92,20 @@ when present, are accepted as their existing coverage.
 - Keep package ABI and Kurlyk feature compatibility checks in CI.
 - Revisit fragmentation overhead after Kurlyk issue #63.
 - Add a route-wide diagnostic contract only as a separate API proposal.
+
+## v0.2.0 facade decision
+
+The new facade is deliberately a thin composition layer. Existing quote
+storage, graph construction, routing and provider parsers remain the normative
+low-level contracts. `RateService` adds lifecycle, provider registration,
+periodic polling and immutable graph publication in one place.
+
+The core target does not depend on Kurlyk. The service target depends on
+`rateweaver::kurlyk`, which keeps HTTP opt-in at the CMake boundary. Each
+provider has a distinct client and refresh object, while all clients still use
+the application's shared Kurlyk engine.
+
+The service worker is an adapter over `process()`, not a second implementation.
+There is no `run()` method because a blocking wrapper adds no contract needed by
+the current consumers. Callback invocation is outside internal locks, and the
+worker keeps shared state alive while a reentrant `stop()` is being handled.

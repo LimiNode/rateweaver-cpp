@@ -1,5 +1,25 @@
 # Providers and native asynchronous refresh
 
+## RateService facade
+
+The optional `RateService` facade owns one dedicated `kurlyk::HttpClient` and
+one `KurlykRefresh` for every registered `Provider`. It applies a sequential
+Kurlyk rate limit with `max_in_flight == 0`, so a later refresh is queued by the
+native limiter instead of being rejected by a per-client admission cap.
+
+`ProviderOptions` contains refresh cadence, retry and timeout settings. The
+`configure_client` callback is the escape hatch for provider-specific native
+settings. It runs before `KurlykRefresh` is constructed. RateService does not
+duplicate the `HttpClient` API.
+
+Only a terminal `RefreshStatus::Updated` rebuilds and publishes the immutable
+graph snapshot. Errors leave the previous source batch and previous graph
+available. `RatesUpdatedEvent` reports the snapshot revision and a
+`ProviderResultEvent` reports each terminal result.
+
+The service owns neither global Kurlyk initialization nor teardown. Destroy
+the service, its clients and refreshers before calling `kurlyk::deinit()`.
+
 A `Provider` holds a source ID, URL and parsing function. Parsing owns normalized
 quotes and distinguishes complete, partial, empty and malformed data. It has no
 HTTP lifecycle dependency. JSON adapters require `rateweaver::providers`; ECB
@@ -30,7 +50,7 @@ existing target, including WebSocket, authentication and TLS settings. Use
 one set of feature and startup macros across translation units.
 
 ```cmake
-find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS providers kurlyk)
+find_package(rateweaver 0.2.0 CONFIG REQUIRED COMPONENTS providers kurlyk)
 target_link_libraries(my_app PRIVATE rateweaver::providers rateweaver::kurlyk)
 ```
 

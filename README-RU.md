@@ -80,7 +80,7 @@ cmake --install build-mingw --prefix /path/to/rateweaver-prefix
 цель CMake.
 
 ```cmake
-find_package(rateweaver 0.1.1 CONFIG REQUIRED)
+find_package(rateweaver 0.2.0 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE rateweaver::rateweaver)
 ```
 
@@ -100,7 +100,7 @@ target_link_libraries(my_app PRIVATE rateweaver::rateweaver)
 
 Дополнительные компоненты по умолчанию выключены. При работе с установленным
 пакетом перечислите их по имени, например
-`find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS providers kurlyk)`.
+`find_package(rateweaver 0.2.0 CONFIG REQUIRED COMPONENTS providers kurlyk)`.
 Отдельные части ядра можно подключить через `<rateweaver/core.hpp>`,
 `<rateweaver/aggregation.hpp>` и `<rateweaver/routing.hpp>`.
 
@@ -207,3 +207,18 @@ ISO и подстановки псевдонимов нет. `USD` и `USDT` р�
 - [Обзор архитектуры и API](docs/architecture-review.md) и [состав библиотеки](docs/implementation-inventory.md)
 - [Результаты проверок](docs/validation.md) и [пример обращения к открытым источникам](examples/live_providers.cpp)
 - [Правила разработки](AGENTS.md) и [лицензия MIT](LICENSE)
+
+## Фасад RateService
+
+Необязательный заголовок `<rateweaver/service.hpp>` объединяет обновление
+провайдеров и пересчёт валют. Для каждого провайдера фасад владеет отдельными
+`HttpClient` и `KurlykRefresh`, публикует неизменяемые снимки `QuoteGraph` и
+предоставляет `convert`, `get_rate`, `snapshot` и `is_ready`.
+
+Глобальным runtime Kurlyk по-прежнему управляет приложение. В ручном режиме
+последовательно вызывайте `kurlyk::process()` и `service.process()`. Для
+самостоятельной программы используйте `kurlyk::init(true)` и `service.start()`.
+`RateService::process()` сам не вызывает `kurlyk::process()`. Первый запрос
+запускается сразу, регистрация провайдеров завершается после начала обработки,
+а `stop()` является окончательной идемпотентной операцией. Пользовательские
+callback-функции вызываются после снятия внутренних блокировок.
