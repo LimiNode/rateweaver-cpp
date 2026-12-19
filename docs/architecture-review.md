@@ -43,9 +43,16 @@ terminal fence. The client and injected clock captures outlive callback drain.
 
 The public file set uses lower-case snake_case names for multi-contract and
 utility headers. Umbrellas use the domain name. Public include paths remain
-stable. Leaf headers now use canonical `<rateweaver/...>` paths and include
+stable. Implementation headers use canonical `<rateweaver/...>` paths and include
 their direct standard and domain dependencies. Doxygen comments document public
 types, lifetimes, and limits.
+
+The routing and runtime domains each have one cohesive implementation. Their
+implementations live directly in `routing.hpp` and `runtime.hpp`, while the
+historical `routing/router.hpp` and `runtime/kurlyk_refresh.hpp` paths remain
+small forwarding headers for source compatibility. Core, aggregation and
+provider implementations remain split because those domains contain several
+independent contracts.
 
 The test build compiles each header as the only include in a component-specific
 translation unit. Core headers do not see optional JSON/XML/HTTP include paths.

@@ -2,7 +2,7 @@
 
 The bundled HTTP component pins [Kurlyk v1.2.0](https://github.com/LimiNode/kurlyk/releases/tag/v1.2.0)
 at `509a5fc25139d98e19ccfc8024dfaa8e6cfdcf3d`. This page describes the
-[RateWeaver adapter](../include/rateweaver/runtime/kurlyk_refresh.hpp).
+[RateWeaver adapter](../include/rateweaver/runtime.hpp).
 The [previous audit](https://github.com/LimiNode/rateweaver-cpp/blob/v0.1.0/docs/kurlyk-limitations.md)
 documents v1.1.1 for users of RateWeaver v0.1.0.
 
