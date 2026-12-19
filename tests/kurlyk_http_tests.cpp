@@ -618,7 +618,9 @@ void native_rate_limits(const std::string& base, kurlyk::HttpClient& commands) {
     kurlyk::HttpClient first, second;
     configure(first);
     configure(second);
-    auto limit = kurlyk::HttpRequestManager::get_instance().create_rate_limit(1, 1, true);
+    // Zero disables the frequency quota while sequential still serializes
+    // requests sharing this limit.
+    auto limit = kurlyk::HttpRequestManager::get_instance().create_rate_limit(0, 60000, true);
     CHECK(first.assign_rate_limit_handle(limit));
     CHECK(second.assign_rate_limit_handle(limit));
     KurlykRefresh one(book, first, endpoint(base, "/gate/shared-limit"), {0, 4096, false}, [] { return stamp; });

@@ -21,7 +21,10 @@ int run(const std::string& feed_url, bool direct) {
     client.set_timeout(5);
     client.set_connect_timeout(3);
     client.set_retry_attempts(2, 250);
-    client.set_rate_limit(2, 1000);
+    // Keep one provider's network operations serialized without rejecting a
+    // submission that arrives while the previous callback is returning.
+    client.set_max_in_flight(0);
+    client.set_rate_limit(0, 1000, kurlyk::RateLimitType::RL_GENERAL, true);
     client.set_headers({{"Accept", "application/json"}});
 
     rateweaver::RefreshOptions options;
