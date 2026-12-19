@@ -1,7 +1,6 @@
-# RateWeaver v0.1.1 release candidate notes
+# RateWeaver v0.1.1 release notes
 
-This document describes the open candidate after the v0.1.0 release. It does
-not announce a tag or GitHub Release.
+This document describes the changes delivered after the v0.1.0 release.
 
 ## Kurlyk v1.2.0 migration
 
@@ -26,11 +25,11 @@ not announce a tag or GitHub Release.
 
 ## Tests
 
-The candidate qualification covers MinGW PREBUILT and SOURCE, MinGW Debug,
+The v0.1.1 qualification covers MinGW PREBUILT and SOURCE, MinGW Debug,
 MSVC Release, Linux SOURCE, installed relocated consumers, full Kurlyk host
 integration and loopback HTTP. See [validation](validation.md) and
 [architecture review](architecture-review.md).
 
 Allocation-fault injection, separate memory-safety research and repeated
 sanitizer qualification are outside the agreed scope. They do not block
-acceptance of this candidate.
+acceptance of this release.

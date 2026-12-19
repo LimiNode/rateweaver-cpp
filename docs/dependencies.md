@@ -26,7 +26,7 @@ links `time_shield::time_shield` transitively. Installed Core consumers discover
 `TimeShield >= 2.0` unless the host already supplies that target. No header-path
 probing or alternate clock/calendar implementation chooses a different major.
 
-The v0.1.1 candidate updates only the Kurlyk gitlink from the v0.1.0 release.
+The v0.1.1 release updates only the Kurlyk gitlink from the v0.1.0 release.
 The [original acquisition check](validation.md#clean-dependency-acquisition)
 records the previous graph. The [current qualification](validation.md)
 covers the new Kurlyk client with the same curl, TLS and parser dependencies.

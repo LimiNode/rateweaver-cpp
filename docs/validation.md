@@ -1,7 +1,7 @@
-## v0.1.1 candidate qualification (2026-12-18)
+## v0.1.1 qualification (2026-12-18)
 
-This section covers the open pull request that updates RateWeaver to Kurlyk
-v1.2.0. It is a candidate report. No tag or release has been created.
+This section records the qualification of RateWeaver v0.1.1 with Kurlyk
+v1.2.0.
 
 | Profile | Result |
 | --- | --- |

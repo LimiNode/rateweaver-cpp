@@ -2,7 +2,7 @@
 
 ## Scope
 
-This review covers the v0.1.1 candidate after the Kurlyk v1.2.0 migration.
+This review covers the v0.1.1 release after the Kurlyk v1.2.0 migration.
 It inspects ownership boundaries, public API use, file names, include contracts
 and documentation. It does not add a broker, execution, historical database or
 decimal-accounting layer.
