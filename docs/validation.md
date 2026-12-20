@@ -1,3 +1,81 @@
+# RateWeaver validation
+
+## v0.2.0 candidate qualification (2026-12-20)
+
+The [draft PR](https://github.com/LimiNode/rateweaver-cpp/pull/4) starts
+from v0.1.1 at `f7dd25d50ca5ba3577558146873b2bc495aa3622`. All dependency
+gitlinks are unchanged. The initial candidate `25021ee` ran both named
+service tests through manual processing. Its successful results did not
+exercise service worker behavior in those tests. The revised suite selects
+the **Kurlyk** mode explicitly and exercises both **RateService** modes in
+each run. Both example executables also run against loopback feeds.
+
+### Local results
+
+MinGW GCC 15.2, CMake 4.2.3, C++17 Release on Windows x64. The HTTP profiles
+use the pinned PREBUILT curl 8.24.0. All listed tests ran without public feeds.
+
+| Profile | CTest | Public headers compiled individually |
+| --- | --- | --- |
+| Core only | 6/6 | 12 |
+| HTTP and service, JSON and XML disabled | 10/10 | 15 |
+| HTTP, service, JSON, ECB and examples | 17/17 | 20 |
+
+The installed consumer resolves `service` before requesting any parsers.
+Core discovery also runs with all optional dependencies disabled. The
+embedded tests include a C++17 application using the full Kurlyk target
+with HTTP, WebSocket, authentication and OAuth enabled. RateService and the
+low-level refresh share the application's runtime. The two C++ snippets in
+both READMEs compile against the relocated installation.
+
+The [service tests](../tests/service_tests.cpp) cover the following cases.
+
+- A first pass submits immediately. Invalid lifecycle transitions, nested
+  and concurrent passes are rejected. Stop from a parser or handler does
+  not wait on itself. External stop waits for a blocked handler and suppresses
+  later delivery. Destruction with an active request produces peer disconnect
+  and leaves the shared runtime usable.
+- Processing thread identity is checked for both event types. Handlers read
+  rates, replace themselves, throw exceptions and request stop. Two completed
+  providers in one pass yield two ordered results and one graph notification.
+- Concurrent readers use alternating source batches whose cross-rate must
+  remain constant. Old graphs survive later publications and service
+  destruction. Conversions and validated 304s preserve the snapshot pointer.
+- Independent provider intervals, native retries, sequential execution,
+  a blocked provider, HTTP 503 after success, an unavailable provider and
+  policy-rejected rates exercise readiness and preservation of old data.
+  The [native tests](../tests/kurlyk_http_tests.cpp) also verify that a
+  zero-frequency sequential limit queues the second request behind a gate.
+
+### Reproduction
+
+Use the [standalone build commands](dependencies.md#bundled-standalone).
+To repeat the two service suites and both examples with a fresh loopback
+server for each invocation, run the following command.
+
+```sh
+ctest --test-dir build-mingw -C Release -R "^rateweaver_service_" --repeat until-fail:10 -V
+```
+
+All 40 invocations passed with HTTP, HTTPS and ALL proxy settings pointing
+to an unavailable local proxy and no localhost exception. The loopback
+clients explicitly selected direct connections. Public feeds retain the
+application's proxy policy.
+
+An independent Windows idle check ran one loopback feed with the default
+100 ms service interval and a one-hour provider interval. After the first
+graph, the host stopped pumping its manual Kurlyk runtime during measurement.
+`GetProcessTimes` recorded 15.625 ms of process CPU in 10.003 s with the
+service running (about 0.16% of one core), and 0 ms in 10.011 s after stop.
+There was one refresh and one revision. The observed difference was one
+timer increment. This is a local observation for the idle case, with no
+portable timing threshold or throughput claim.
+
+The [PR checks](https://github.com/LimiNode/rateweaver-cpp/pull/4/checks)
+identify the exact revisions and conclusions of the GitHub Actions matrix.
+Previously excluded qualification areas remain out of scope. The historical
+results below apply to their own revisions.
+
 ## v0.1.1 qualification (2026-12-18)
 
 This section records the qualification of RateWeaver v0.1.1 with Kurlyk
@@ -39,7 +117,7 @@ HTTP compatibility, performance follow-up and v1.1.1 behavioral compatibility
 remain ordinary engineering checks. Merge, tag and release require separate
 acceptance.
 
-# Standalone foundation validation
+## Standalone foundation validation
 
 ## Release qualification handoff (2026-12-15)
 

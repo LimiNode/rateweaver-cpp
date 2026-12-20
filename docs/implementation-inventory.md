@@ -41,7 +41,8 @@ LastKnown relaxes only age and preserves all other exclusions and provenance.
 | Time/identifiers | Time Shield clocks, effective-time separation, bounded ASCII canonical identifiers | No ISO currency registry, aliases or historical store. |
 | Diagnostics | Existing policy result available through direct-pair `diagnose_pair()` | No automatic route-wide diagnostics tree in every conversion result. |
 | Providers | Separate CDN/CBR JSON and optional official ECB XML parsing | Network connectivity remains optional for Core and parser tests. |
-| Refresh | Native async start/poll, persistent dedicated client, monotonic cadence, ETag, final-callback publication fence | Host owns the runtime, HTTP retries, rate limits and scheduling. Refresh registers cancellation by ID. |
+| Low-level refresh | Native async start/poll, persistent dedicated client, monotonic cadence, ETag, final-callback publication fence | Caller configures the client and drives polling. Refresh registers cancellation by ID. |
+| [RateService](integration.md#rateservice-facade) | Per-provider clients, independent refresh intervals, manual or worker processing, immutable graph publication and callbacks | Optional service target. The application owns the global Kurlyk runtime. Stop is terminal. |
 | Dependency delivery | Pinned submodules, explicit bundled/existing modes, installed dependency discovery | Embedded hosts own compatible shared targets; no second runtime or hidden version substitution. |
 | Kurlyk v1.2.0 | Native request IDs, nonblocking cancellation, decoded body limit, per-attempt and shared receive budgets | The host owns shared policy. Staging charges exclude retained application data. See [contract](kurlyk-limitations.md). |
 

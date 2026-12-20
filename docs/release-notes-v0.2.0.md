@@ -1,20 +1,31 @@
-# RateWeaver v0.2.0 release notes
+# RateWeaver v0.2.0 candidate
 
-Status: draft PR candidate. Merge and release remain subject to separate
-acceptance.
+The [draft pull request](https://github.com/LimiNode/rateweaver-cpp/pull/4)
+is open for independent review. This version has no release tag.
 
-## Added
+## Periodic rates and conversion
 
-- Optional `rateweaver::service` CMake component and `<rateweaver/service.hpp>`.
-- `RateService` with manual `process()` and optional background `start()`.
-- Per-provider `HttpClient` and `KurlykRefresh` ownership with sequential native
-  rate limits.
-- Immutable graph snapshots, `convert`, `get_rate`, `snapshot` and `is_ready`.
-- Provider-result and graph-update callbacks.
-- Manual and background examples and loopback service tests.
+Enable `RATEWEAVER_ENABLE_KURLYK`, link `rateweaver::service` and include
+`<rateweaver/service.hpp>`. Use an existing [application loop](../examples/rate_service_manual.cpp)
+or start a [background worker](../examples/rate_service_background.cpp).
+Register providers while idle. Each gets its own persistent client, sequential
+native limit and independent [refresh settings](providers.md#rateservice-configuration).
+
+- `process()` returns true for an accepted manual pass. Recursive, overlapping,
+  background and post-stop calls return false. `start()` accepts only an idle
+  service. `stop()` is terminal. A handler can request stop, then the owner
+  waits for completion by calling `stop()` outside the handler.
+- `snapshot()` retains one immutable graph with its own `revision()`.
+  `is_ready()` indicates a nonempty graph. Check `convert()` or `get_rate()`
+  for each requested pair. Errors and validated 304s preserve prior quotes.
+- Provider results precede a single graph notification for each updating
+  pass. Handlers run on the processing thread. Each exception is contained
+  independently. See the [API and shutdown contract](integration.md#rateservice-facade).
 
 ## Compatibility
 
-The existing core, provider and `KurlykRefresh` APIs remain unchanged. The
-service does not own global Kurlyk initialization or teardown. Core-only builds
-remain independent of HTTP dependencies.
+The C++17 core, parsers, `KurlykRefresh` API and all dependency revisions
+are unchanged from v0.1.1. Core remains independent of HTTP, JSON and XML.
+The service imports the HTTP component and can use custom parsers without
+JSON or XML. The application owns the global Kurlyk runtime. Initialize it
+before provider registration and destroy the service before global shutdown.

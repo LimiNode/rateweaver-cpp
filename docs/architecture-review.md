@@ -2,7 +2,8 @@
 
 ## Scope
 
-This review covers the v0.1.1 release after the Kurlyk v1.2.0 migration.
+The baseline review covers v0.1.1 after the Kurlyk v1.2.0 migration.
+The [v0.2.0 decision](#v020-facade-decision) covers the optional service.
 It inspects ownership boundaries, public API use, file names, include contracts
 and documentation. It does not add a broker, execution, historical database or
 decimal-accounting layer.
@@ -56,7 +57,7 @@ independent contracts.
 
 The test build compiles each header as the only include in a component-specific
 translation unit. Core headers do not see optional JSON/XML/HTTP include paths.
-The providers, ECB and Kurlyk groups each receive only their own target.
+The providers, ECB, Kurlyk and service groups each receive only their own target.
 
 ### Dependency and CMake review
 
@@ -105,7 +106,29 @@ The core target does not depend on Kurlyk. The service target depends on
 provider has a distinct client and refresh object, while all clients still use
 the application's shared Kurlyk engine.
 
-The service worker is an adapter over `process()`, not a second implementation.
-There is no `run()` method because a blocking wrapper adds no contract needed by
-the current consumers. Callback invocation is outside internal locks, and the
-worker keeps shared state alive while a reentrant `stop()` is being handled.
+### Processing and shutdown
+
+The first `process()` selects manual operation. `start()` selects a single
+background worker. Both enter the same pass. A short critical section closes
+registration and admits at most one caller through event dispatch. Conflicting
+or recursive calls return false. A blocking `run()` wrapper would duplicate
+the host's loop. Provider parsing, configuration hooks and notifications run
+outside the service mutex. Readers retain immutable graphs independently.
+
+Terminal `stop()` follows `KurlykRefresh::stop()`. Restarting with a different
+set of providers requires a new instance. From a handler the operation requests
+shutdown. An external owner drains the pass and joins the worker, including
+after a prior request by a handler. The application remains responsible for
+native progress and teardown. No additional event framework or scheduler
+is required.
+
+### Publication
+
+`QuoteGraph::revision()` already identifies the book snapshot. Publishing
+a single shared pointer preserves the graph and revision together. One pass
+can replace multiple source batches and notify readers once. A conversion
+retains a graph for the duration of that call. Callers doing several valuations
+on the same revision retain the graph and borrow it through a `RateRouter`.
+A nonempty graph makes the service ready even while some providers are
+unavailable. The router still checks each requested pair against policy.
+See the [integration contract](integration.md#rateservice-facade).
