@@ -23,43 +23,47 @@
 
 namespace rateweaver {
 
-/// \brief Service-wide options.
+/// \brief Routing policy for all conversions and polling interval for the optional worker.
 struct RateServiceOptions {
     RouterOptions routing;
-    std::chrono::milliseconds process_interval{100};
+    std::chrono::milliseconds process_interval{100}; ///< Positive, independent of provider cadence.
 };
 
-/// \brief Per-provider transport and refresh options.
+/// \brief Settings for one persistent HTTP client and its refresh schedule.
 struct ProviderOptions {
     RefreshOptions refresh;
     long timeout_seconds = 15;
     long connect_timeout_seconds = 5;
     long retry_attempts = 2;
     long retry_delay_ms = 250;
+    /// \brief Synchronous registration hook for headers, TLS, proxies and similar settings.
+    /// The reference is borrowed for this call only. Do not submit requests here.
+    /// The service applies its admission and sequential limit settings afterwards.
     std::function<void(kurlyk::HttpClient&)> configure_client;
 };
 
-/// \brief Published immutable graph notification.
+/// \brief A published graph and its own QuoteBook revision.
 struct RatesUpdatedEvent {
     std::uint64_t revision = 0;
     std::shared_ptr<const QuoteGraph> graph;
 };
 
-/// \brief One terminal provider refresh notification.
+/// \brief One completed provider refresh, including HTTP 304 and failures.
 struct ProviderResultEvent {
     std::string source_id;
     RefreshResult result;
 };
 
-/// \brief Owns provider refreshers and exposes a thread-safe conversion facade.
+/// \brief Refreshes independent providers and shares immutable graphs with readers.
 ///
-/// The service does not initialize or tear down the global Kurlyk runtime. The
-/// embedding application chooses `kurlyk::init(true)` for the background mode,
-/// or `kurlyk::init(false)` and its own `kurlyk::process()` loop for manual mode.
-/// `process()` only advances RateWeaver refresh state and never calls the global
-/// Kurlyk processor itself.
+/// Initialize Kurlyk before registering providers. The host owns network progress
+/// and teardown independently of the service's manual or background mode.
+/// Parsers and event handlers run on the processing thread without service locks.
+/// A handler may read rates, replace handlers or request stop. Handler exceptions
+/// are contained individually. Event references are borrowed until return.
 class RateService final {
 public:
+    /// \brief Creates an idle service. The worker interval must be positive.
     explicit RateService(RateServiceOptions options = {})
         : m_state(std::make_shared<State>(std::move(options))) {}
 
@@ -68,258 +72,251 @@ public:
     RateService(const RateService&) = delete;
     RateService& operator=(const RateService&) = delete;
 
-    /// \brief Registers a provider before the first process/start call.
-    /// \throws std::logic_error after processing has begun.
-    /// \throws std::invalid_argument for an empty or duplicate source ID.
+    /// \brief Registers a dedicated client before the first process() or start().
+    /// \throws std::logic_error If registration is closed.
+    /// \throws std::invalid_argument For invalid provider settings or a duplicate source.
     void add_provider(Provider provider, ProviderOptions options = {}) {
         const auto state = m_state;
-        if (provider.source_id.empty() || provider.url.empty() || !provider.parse) {
-            throw std::invalid_argument("RateService provider requires source_id, url and parse");
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            check_registration(*state, provider.source_id);
+        }
+        if (provider.source_id.empty() || provider.url.empty() || !provider.parse ||
+            options.refresh.min_interval_ms < 0 || options.refresh.max_body_bytes == 0 ||
+            options.timeout_seconds < 0 || options.connect_timeout_seconds < 0 ||
+            options.retry_attempts < 0 || options.retry_delay_ms < 0) {
+            throw std::invalid_argument("Invalid RateService provider or refresh settings");
         }
         auto client = std::make_unique<kurlyk::HttpClient>();
         client->set_timeout(options.timeout_seconds);
         client->set_connect_timeout(options.connect_timeout_seconds);
         client->set_retry_attempts(options.retry_attempts, options.retry_delay_ms);
-        // Sequential limits queue a later refresh instead of rejecting it while
-        // a provider's previous callback is returning.
+        if (options.configure_client) options.configure_client(*client);
+        // A new request may be queued while the previous native callback returns.
         client->set_max_in_flight(0);
         client->set_rate_limit(0, 1000, kurlyk::RateLimitType::RL_GENERAL, true);
-        if (options.configure_client) options.configure_client(*client);
 
-        const std::string source_id = provider.source_id;
+        const auto source_id = provider.source_id;
         auto refresh = std::make_unique<KurlykRefresh>(
             state->book, *client, std::move(provider), options.refresh);
-        std::lock_guard<std::mutex> lock(state->lifecycle_mutex);
-        if (state->started_processing.load(std::memory_order_acquire) ||
-            state->stop_requested.load(std::memory_order_acquire)) {
-            throw std::logic_error("RateService providers must be registered before processing starts");
-        }
-        for (const auto& slot : state->providers) {
-            if (slot.source_id == source_id) {
-                throw std::invalid_argument("RateService provider source_id is already registered");
-            }
-        }
-        state->providers.push_back(ProviderSlot{source_id, std::move(client), std::move(refresh)});
+        ProviderSlot slot{source_id, std::move(client), std::move(refresh)};
+        // The configuration hook can re-enter the service. Commit only if still idle.
+        std::lock_guard<std::mutex> lock(state->mutex);
+        check_registration(*state, source_id);
+        state->providers.push_back(std::move(slot));
     }
 
-    /// \brief Processes providers once on the calling thread.
-    /// \note This method does not call `kurlyk::process()`.
-    void process() {
+    /// \brief Selects manual mode on first use and advances one nonblocking pass.
+    /// \return False for background mode, overlapping or nested calls, or after stop().
+    /// \note Call from the host loop outside Kurlyk callbacks. Never drives Kurlyk.
+    bool process() {
         const auto state = m_state;
-        state->started_processing.store(true, std::memory_order_release);
-        PendingEvents events;
-        {
-            std::lock_guard<std::recursive_mutex> lock(state->process_mutex);
-            events = process_once(*state);
-        }
-        dispatch(*state, std::move(events));
+        return process_once(*state, Mode::Manual);
     }
 
-    /// \brief Starts the optional background process loop.
-    /// \return False when already running or after the terminal stop().
+    /// \brief Starts an immediate pass followed by interruptible timed waits.
+    /// \return False if either processing mode has already been selected or stopped.
     bool start() {
         const auto state = m_state;
-        std::lock_guard<std::mutex> lock(state->stop_mutex);
-        if (state->stop_requested.load(std::memory_order_acquire) ||
-            state->running.load(std::memory_order_acquire)) return false;
-        if (state->started_processing.exchange(true, std::memory_order_acq_rel)) return false;
-        state->running.store(true, std::memory_order_release);
-        try {
-            state->worker = std::thread([state] { worker_loop(state); });
-        } catch (...) {
-            state->running.store(false, std::memory_order_release);
-            throw;
-        }
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->mode != Mode::Idle) return false;
+        // The new thread takes this same lock before its first pass. A failed
+        // thread construction leaves registration and manual mode available.
+        state->worker = std::thread([state] { worker_loop(*state); });
+        state->mode = Mode::Background;
         return true;
     }
 
-    /// \brief Permanently stops refreshes and the optional worker.
-    /// \note It never stops the global Kurlyk runtime.
+    /// \brief Permanently closes registration, cancels owned requests and stops delivery.
+    /// From a parser or handler this only requests stop. An external caller waits
+    /// for the active pass and joins the worker, even after a prior stop request.
+    /// Native cancellation is asynchronous. Destroy the service before Kurlyk teardown.
     void stop() noexcept {
         const auto state = m_state;
-        std::unique_lock<std::mutex> stop_lock(state->stop_mutex);
-        state->stop_requested.store(true, std::memory_order_release);
-        state->running.store(false, std::memory_order_release);
+        bool on_processor;
         {
-            std::lock_guard<std::mutex> lock(state->lifecycle_mutex);
-            for (auto& slot : state->providers) {
-                if (slot.refresh) {
-                    try { slot.refresh->stop(); } catch (...) {}
-                }
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->mode = Mode::Stopped;
+            on_processor = state->processor == std::this_thread::get_id();
+        }
+        state->changed.notify_all();
+        // Registration is now closed. KurlykRefresh::stop is concurrent and idempotent.
+        for (auto& slot : state->providers) slot.refresh->stop();
+        if (on_processor) return;
+
+        // Only external callers participate in the barrier. A handler can still
+        // request stop while another thread is already waiting for it.
+        std::call_once(state->drained, [&] {
+            if (state->worker.joinable()) {
+                state->worker.join();
+            } else {
+                std::unique_lock<std::mutex> lock(state->mutex);
+                state->changed.wait(lock, [&] { return state->processor == std::thread::id{}; });
             }
-        }
-        state->condition.notify_all();
-        std::thread worker;
-        if (state->worker.joinable()) worker = std::move(state->worker);
-        stop_lock.unlock();
-        if (!worker.joinable()) return;
-        if (worker.get_id() == std::this_thread::get_id()) {
-            worker.detach();
-            return;
-        }
-        try { worker.join(); } catch (...) {}
+        });
     }
 
+    /// \brief True while background processing is selected and stop has not been requested.
     bool is_running() const noexcept {
-        return m_state->running.load(std::memory_order_acquire);
+        std::lock_guard<std::mutex> lock(m_state->mutex);
+        return m_state->mode == Mode::Background;
     }
 
-    bool is_ready() const noexcept {
-        return static_cast<bool>(std::atomic_load_explicit(
-            &m_state->graph, std::memory_order_acquire));
-    }
+    /// \brief At least one nonempty snapshot exists. Individual routes can still fail.
+    bool is_ready() const noexcept { return static_cast<bool>(snapshot()); }
 
-    /// \brief Converts using one immutable graph snapshot.
+    /// \brief Uses one snapshot per call. Returns NoRoute before the first publication.
     ConversionResult convert(double amount, std::string_view from,
                              std::string_view to) const {
-        const auto graph = std::atomic_load_explicit(&m_state->graph, std::memory_order_acquire);
-        if (!graph) return ConversionResult{};
+        const auto graph = snapshot();
+        if (!graph) return {};
         return RateRouter(*graph, m_state->options.routing).convert(amount, from, to);
     }
 
-    /// \brief Returns the effective rate, or empty when no usable route exists.
+    /// \brief Returns the converted value of one unit, or empty on failure.
     std::optional<double> get_rate(std::string_view from, std::string_view to) const {
-        const auto result = convert(1.0, from, to);
-        if (!result) return std::nullopt;
-        return result.amount;
+        return convert(1.0, from, to).amount;
     }
 
-    /// \brief Returns the current immutable graph snapshot, if one is published.
+    /// \brief Retains the graph and its revision across updates, stop and destruction.
     std::shared_ptr<const QuoteGraph> snapshot() const noexcept {
-        return std::atomic_load_explicit(&m_state->graph, std::memory_order_acquire);
+        return std::atomic_load(&m_state->graph);
     }
 
+    /// \brief Replaces the graph handler. An empty function clears it.
     void set_on_updated(std::function<void(const RatesUpdatedEvent&)> callback) {
-        std::lock_guard<std::mutex> lock(m_state->callback_mutex);
-        m_state->on_updated = std::move(callback);
+        set_handler(m_state->on_updated, std::move(callback));
     }
 
+    /// \brief Replaces the provider handler. An empty function clears it.
     void set_on_provider_result(std::function<void(const ProviderResultEvent&)> callback) {
-        std::lock_guard<std::mutex> lock(m_state->callback_mutex);
-        m_state->on_provider_result = std::move(callback);
+        set_handler(m_state->on_provider_result, std::move(callback));
     }
 
 private:
+    enum class Mode { Idle, Manual, Background, Stopped };
+
     struct ProviderSlot {
         std::string source_id;
         std::unique_ptr<kurlyk::HttpClient> client;
-        std::unique_ptr<KurlykRefresh> refresh;
+        std::unique_ptr<KurlykRefresh> refresh; // Destroyed before its borrowed client.
     };
+
+    template<class Event>
+    using Handler = std::shared_ptr<const std::function<void(const Event&)>>;
 
     struct State {
-        explicit State(RateServiceOptions options_) : options(std::move(options_)) {
-            if (options.process_interval.count() <= 0) options.process_interval = std::chrono::milliseconds(1);
+        explicit State(RateServiceOptions config) : options(std::move(config)) {
+            if (options.process_interval.count() <= 0)
+                throw std::invalid_argument("RateService process interval must be positive");
         }
+
+        ~State() {
+            // Only possible when a handler released the last facade owner.
+            // At this point the worker has finished its loop and cannot join itself.
+            if (worker.joinable()) worker.detach();
+        }
+
+        const RateServiceOptions options;
         QuoteBook book;
-        RateServiceOptions options;
         std::vector<ProviderSlot> providers;
         std::shared_ptr<const QuoteGraph> graph;
-        std::uint64_t graph_revision = 0;
-        std::mutex lifecycle_mutex;
-        std::recursive_mutex process_mutex;
-        std::mutex callback_mutex;
-        std::mutex stop_mutex;
-        std::condition_variable condition;
-        std::function<void(const RatesUpdatedEvent&)> on_updated;
-        std::function<void(const ProviderResultEvent&)> on_provider_result;
+        bool graph_dirty = false; // Only the active pass reads or writes this flag.
+        Handler<RatesUpdatedEvent> on_updated;
+        Handler<ProviderResultEvent> on_provider_result;
+        std::mutex mutex;
+        std::condition_variable changed;
+        Mode mode = Mode::Idle;
+        std::thread::id processor;
         std::thread worker;
-        std::atomic<bool> started_processing{false};
-        std::atomic<bool> stop_requested{false};
-        std::atomic<bool> running{false};
+        std::once_flag drained;
     };
 
-    struct PendingEvents {
-        std::vector<ProviderResultEvent> results;
-        std::shared_ptr<const QuoteGraph> updated_graph;
-    };
-
-    static void worker_loop(const std::shared_ptr<State>& state) noexcept {
-        while (!state->stop_requested.load(std::memory_order_acquire)) {
-            PendingEvents events;
-            try {
-                {
-                    std::lock_guard<std::recursive_mutex> lock(state->process_mutex);
-                    events = process_once(*state);
-                }
-                dispatch(*state, std::move(events));
-            } catch (...) {
-                // A failed allocation or callback must not terminate the host
-                // process through the service worker.
-            }
-            std::unique_lock<std::mutex> lock(state->stop_mutex);
-            state->condition.wait_for(lock, state->options.process_interval, [&] {
-                return state->stop_requested.load(std::memory_order_acquire);
-            });
+    static void check_registration(const State& state, const std::string& id) {
+        if (state.mode != Mode::Idle)
+            throw std::logic_error("RateService provider registration is closed");
+        for (const auto& slot : state.providers) {
+            if (slot.source_id == id)
+                throw std::invalid_argument("Duplicate RateService provider source ID");
         }
-        state->running.store(false, std::memory_order_release);
     }
 
-    static PendingEvents process_once(State& state) {
-        PendingEvents pending;
-        if (state.stop_requested.load(std::memory_order_acquire)) return pending;
-        bool changed = false;
-        for (auto& slot : state.providers) {
-            if (state.stop_requested.load(std::memory_order_acquire)) break;
-            try {
-                if (const auto result = slot.refresh->poll()) {
-                    changed = changed || result->status == RefreshStatus::Updated;
-                    pending.results.push_back(ProviderResultEvent{slot.source_id, *result});
-                }
-                if (!slot.refresh->busy()) {
-                    const auto status = slot.refresh->start();
-                    if (status == RefreshStatus::Started) {
-                        // The first start is intentionally attempted immediately.
-                    }
-                }
-            } catch (const std::exception& error) {
-                RefreshResult result;
-                result.status = RefreshStatus::NetworkError;
-                result.diagnostic = error.what();
-                pending.results.push_back(ProviderResultEvent{slot.source_id, std::move(result)});
-            } catch (...) {
-                RefreshResult result;
-                result.status = RefreshStatus::NetworkError;
-                result.diagnostic = "provider processing failed";
-                pending.results.push_back(ProviderResultEvent{slot.source_id, std::move(result)});
-            }
-        }
-
-        if (changed) {
-            try {
-                const auto snapshot = state.book.snapshot();
-                if (snapshot.revision != state.graph_revision) {
-                    pending.updated_graph = std::make_shared<const QuoteGraph>(snapshot);
-                    std::atomic_store_explicit(&state.graph, pending.updated_graph, std::memory_order_release);
-                    state.graph_revision = snapshot.revision;
-                }
-            } catch (...) {
-                // Keep the last valid graph when a new graph cannot be built.
-            }
-        }
-
-        return pending;
+    template<class Event>
+    static void set_handler(Handler<Event>& target, std::function<void(const Event&)> callback) {
+        Handler<Event> next;
+        if (callback) next = std::make_shared<const std::function<void(const Event&)>>(std::move(callback));
+        std::atomic_store(&target, std::move(next));
     }
 
-    static void dispatch(State& state, PendingEvents pending) {
-        std::function<void(const ProviderResultEvent&)> on_result;
-        std::function<void(const RatesUpdatedEvent&)> on_updated;
+    template<class Event>
+    static void notify(State& state, const Handler<Event>& target, const Event& event) {
+        // Retain the callable without copying user-defined captures under a lock.
+        const auto handler = std::atomic_load(&target);
+        if (!handler) return;
         {
-            std::lock_guard<std::mutex> lock(state.callback_mutex);
-            on_result = state.on_provider_result;
-            on_updated = state.on_updated;
+            std::lock_guard<std::mutex> lock(state.mutex);
+            if (state.mode == Mode::Stopped) return;
         }
-        if (on_result) {
-            for (const auto& event : pending.results) {
-                try { on_result(event); } catch (...) {}
+        try { (*handler)(event); } catch (...) {} // One failing subscriber cannot suppress the next event.
+    }
+
+    struct EndPass {
+        State& state;
+        ~EndPass() {
+            std::lock_guard<std::mutex> lock(state.mutex);
+            state.processor = {};
+            if (state.mode == Mode::Stopped) state.changed.notify_all();
+        }
+    };
+
+    static bool process_once(State& state, Mode caller) {
+        {
+            std::lock_guard<std::mutex> lock(state.mutex);
+            if (state.mode == Mode::Idle) state.mode = Mode::Manual;
+            if (state.mode != caller || state.processor != std::thread::id{}) return false;
+            state.processor = std::this_thread::get_id();
+        }
+        // Reserve the entire pass including dispatch, without locking across parsers.
+        EndPass finish{state};
+        std::vector<ProviderResultEvent> results;
+        for (auto& slot : state.providers) {
+            if (auto result = slot.refresh->poll()) {
+                if (result->status == RefreshStatus::Updated) state.graph_dirty = true;
+                results.push_back({slot.source_id, std::move(*result)});
             }
+            if (!slot.refresh->busy()) slot.refresh->start();
         }
-        if (pending.updated_graph && on_updated) {
-            RatesUpdatedEvent event{pending.updated_graph->revision(), std::move(pending.updated_graph)};
-            try { on_updated(event); } catch (...) {}
+
+        std::shared_ptr<const QuoteGraph> updated;
+        if (state.graph_dirty) {
+            // Only Updated publishes a nonempty batch. Build once per pass and
+            // retain the old graph on failure. The next pass retries construction.
+            updated = std::make_shared<const QuoteGraph>(state.book.snapshot());
+            std::lock_guard<std::mutex> lock(state.mutex);
+            if (state.mode == Mode::Stopped) return true;
+            std::atomic_store(&state.graph, updated);
+            state.graph_dirty = false;
+        }
+        for (const auto& event : results) notify(state, state.on_provider_result, event);
+        if (updated) notify(state, state.on_updated, RatesUpdatedEvent{updated->revision(), updated});
+        return true;
+    }
+
+    static void worker_loop(State& state) {
+        for (;;) {
+            try {
+                if (!process_once(state, Mode::Background)) return;
+            } catch (...) {
+                // Unexpected processing errors leave the last snapshot readable.
+                // Wait for the next tick even on failure.
+            }
+            std::unique_lock<std::mutex> lock(state.mutex);
+            if (state.changed.wait_for(lock, state.options.process_interval,
+                    [&] { return state.mode == Mode::Stopped; })) return;
         }
     }
 
-    std::shared_ptr<State> m_state;
+    const std::shared_ptr<State> m_state;
 };
 
 } // namespace rateweaver

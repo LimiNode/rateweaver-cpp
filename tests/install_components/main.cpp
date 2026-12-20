@@ -12,8 +12,9 @@
 #endif
 
 int main() {
-#if CONSUME_KURLYK
+#if CONSUME_KURLYK || CONSUME_SERVICE
     kurlyk::init(false);
+#if CONSUME_KURLYK
     {
         rateweaver::QuoteBook book;
         kurlyk::HttpClient client;
@@ -26,6 +27,15 @@ int main() {
         refresh.stop();
         if (refresh.start() != rateweaver::RefreshStatus::Stopped) return 4;
     }
+#endif
+#if CONSUME_SERVICE
+    {
+        rateweaver::RateService service;
+        if (service.is_ready() || service.is_running() || !service.start()) return 5;
+        service.stop();
+        if (service.start() || service.process() || service.get_rate("EUR", "USD")) return 6;
+    }
+#endif
     kurlyk::deinit();
 #endif
 #if CONSUME_JSON
@@ -40,11 +50,6 @@ int main() {
     const auto ecb = rateweaver::ecb_provider().parse(
         R"(<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref"><Cube><Cube time="2024-01-02"><Cube currency="USD" rate="1.25"/></Cube></Cube></gesmes:Envelope>)", 1704153600100LL);
     if (!ecb || ecb.quotes.front().rate != 1.25) return 3;
-#endif
-#if CONSUME_SERVICE
-    rateweaver::RateService service;
-    if (service.is_ready() || service.is_running()) return 5;
-    service.stop();
 #endif
     return 0;
 }

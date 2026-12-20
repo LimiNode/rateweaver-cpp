@@ -109,6 +109,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     self.respond(200, CDN, {"ETag": '"stable-v1"'})
                 return
+            if path == "/service-flaky":
+                if count == 1:
+                    self.respond(200, CDN)
+                else:
+                    self.respond(503, b"temporarily unavailable")
+                return
+            if path == "/service-vary":
+                # Both batches imply EUR/JPY = 150. Mixing revisions breaks that invariant.
+                self.respond(200, CDN if count % 2 else
+                             b'{"date":"2024-01-02","usd":{"eur":0.9,"jpy":135}}')
+                return
             if path == "/unsolicited304":
                 self.respond(304)
                 return

@@ -11,10 +11,9 @@ function(rateweaver_test target source)
     set_tests_properties(${target} PROPERTIES TIMEOUT 30)
 endfunction()
 
-set(rateweaver_test_config "${CMAKE_BUILD_TYPE}")
-if(NOT rateweaver_test_config)
-    set(rateweaver_test_config Release)
-endif()
+# Preserve the selected multi-config build. An unnamed single-config build
+# still needs a nonempty --config argument in the independent consumer scripts.
+set(rateweaver_test_config "$<IF:$<BOOL:$<CONFIG>>,$<CONFIG>,Release>")
 
 rateweaver_test(rateweaver_core_tests core_tests.cpp)
 rateweaver_test(rateweaver_odr_test "odr_main.cpp;odr_peer.cpp")
@@ -113,12 +112,19 @@ if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_BUILD_PROVIDERS)
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
     add_test(NAME rateweaver_service_manual COMMAND Python3::Interpreter
         "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
-        --exe $<TARGET_FILE:rateweaver_service_tests> --url-path /cdn --timeout 20 --manual)
-    set_tests_properties(rateweaver_service_manual PROPERTIES TIMEOUT 30)
+        --exe $<TARGET_FILE:rateweaver_service_tests> --timeout 60 --manual)
     add_test(NAME rateweaver_service_background COMMAND Python3::Interpreter
         "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
-        --exe $<TARGET_FILE:rateweaver_service_tests> --url-path /cdn --timeout 20)
-    set_tests_properties(rateweaver_service_background PROPERTIES TIMEOUT 30)
+        --exe $<TARGET_FILE:rateweaver_service_tests> --timeout 60)
+    set_tests_properties(rateweaver_service_manual rateweaver_service_background PROPERTIES TIMEOUT 70)
+    foreach(mode manual background)
+        if(TARGET rateweaver_service_${mode})
+            add_test(NAME rateweaver_service_${mode}_example COMMAND Python3::Interpreter
+                "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
+                --exe $<TARGET_FILE:rateweaver_service_${mode}> --url-path /cdn --direct --timeout 20)
+            set_tests_properties(rateweaver_service_${mode}_example PROPERTIES TIMEOUT 30)
+        endif()
+    endforeach()
     add_executable(rateweaver_kurlyk_http_tests kurlyk_http_tests.cpp)
     target_link_libraries(rateweaver_kurlyk_http_tests PRIVATE rateweaver::kurlyk rateweaver::providers)
     target_compile_definitions(rateweaver_kurlyk_http_tests PRIVATE KURLYK_AUTO_INIT=0)
@@ -232,7 +238,8 @@ file(WRITE "${PROJECT_BINARY_DIR}/dependency-test-config.cmake"
     "set(DEPENDENCY_PREFIX_PATH [==[${CMAKE_PREFIX_PATH}]==])\n")
 
 if(RATEWEAVER_IS_TOP_LEVEL AND RATEWEAVER_ENABLE_KURLYK)
-    foreach(executable rateweaver_kurlyk_http_tests rateweaver_curl_runtime_tests rateweaver_native_https_tests)
+    foreach(executable rateweaver_kurlyk_http_tests rateweaver_service_tests
+            rateweaver_curl_runtime_tests rateweaver_native_https_tests)
         if(TARGET ${executable})
             rateweaver_copy_runtime_dlls(${executable})
         endif()

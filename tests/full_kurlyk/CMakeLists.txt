@@ -53,7 +53,7 @@ if(NOT "${before_definitions}" STREQUAL "${after_definitions}" OR
     message(FATAL_ERROR "Full host kurlyk/curl was modified or dependencies acquired again")
 endif()
 add_executable(full_kurlyk_consumer main.cpp peer.cpp)
-target_link_libraries(full_kurlyk_consumer PRIVATE rateweaver::kurlyk)
+target_link_libraries(full_kurlyk_consumer PRIVATE rateweaver::service)
 if(MSVC)
     target_compile_options(full_kurlyk_consumer PRIVATE /bigobj)
 elseif(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
