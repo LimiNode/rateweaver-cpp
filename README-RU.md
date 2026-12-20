@@ -7,7 +7,7 @@
 ![Стандарт C++](https://img.shields.io/badge/C%2B%2B-17-orange)
 [![Сборка и тесты C++17](https://github.com/LimiNode/rateweaver-cpp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LimiNode/rateweaver-cpp/actions/workflows/ci.yml)
 
-[English README](README.md) · [Изменения в v0.1.1](docs/release-notes-v0.1.1.md) · [v0.1.0](docs/release-notes-v0.1.0.md)
+[English README](README.md) · [Кандидат v0.2.0](docs/release-notes-v0.2.0.md) · [Изменения в v0.1.1](docs/release-notes-v0.1.1.md) · [v0.1.0](docs/release-notes-v0.1.0.md)
 
 RateWeaver — библиотека для пересчёта сумм из одной валюты в другую.
 Вся реализация находится в заголовочных файлах. Курсы можно передать
@@ -80,7 +80,7 @@ cmake --install build-mingw --prefix /path/to/rateweaver-prefix
 цель CMake.
 
 ```cmake
-find_package(rateweaver 0.1.1 CONFIG REQUIRED)
+find_package(rateweaver 0.2.0 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE rateweaver::rateweaver)
 ```
 
@@ -97,10 +97,11 @@ target_link_libraries(my_app PRIVATE rateweaver::rateweaver)
 | JSON от CDN и Банка России | `<rateweaver/providers.hpp>` | `rateweaver::providers` | `RATEWEAVER_BUILD_PROVIDERS` |
 | XML ЕЦБ | `<rateweaver/providers/ecb.hpp>` | `rateweaver::ecb` | `RATEWEAVER_ENABLE_ECB` |
 | Обновление по HTTP | `<rateweaver/runtime.hpp>` | `rateweaver::kurlyk` | `RATEWEAVER_ENABLE_KURLYK` |
+| Сервис обновления и пересчёта | `<rateweaver/service.hpp>` | `rateweaver::service` | `RATEWEAVER_ENABLE_KURLYK` |
 
 Дополнительные компоненты по умолчанию выключены. При работе с установленным
 пакетом перечислите их по имени, например
-`find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS providers kurlyk)`.
+`find_package(rateweaver 0.2.0 CONFIG REQUIRED COMPONENTS providers service)`.
 Отдельные части ядра можно подключить через `<rateweaver/core.hpp>`,
 `<rateweaver/aggregation.hpp>` и `<rateweaver/routing.hpp>`.
 
@@ -109,7 +110,7 @@ target_link_libraries(my_app PRIVATE rateweaver::rateweaver)
 | `RATEWEAVER_DEPENDENCY_MODE` | `BUNDLED` при отдельной сборке, `EXISTING` при встраивании | Закреплённые подмодули либо цели и пакеты приложения |
 | `RATEWEAVER_CURL_MODE` | `AUTO` | Выбор источника libcurl, доступны `SYSTEM`, `PREBUILT` и `SOURCE` |
 | `RATEWEAVER_BUILD_TESTS` | Включён при отдельной сборке, выключен при встраивании | Автономные тесты, локальные серверы и проверка независимых приложений |
-| `RATEWEAVER_BUILD_EXAMPLES` | Выключен | Пересчёт и, при включённых HTTP и JSON, периодическое обновление |
+| `RATEWEAVER_BUILD_EXAMPLES` | Выключен | Пересчёт и, при включённых HTTP и JSON, периодическое обновление и примеры сервиса |
 | `RATEWEAVER_BUILD_LIVE_SMOKE` | Выключен | Диагностические HTTPS-запросы к открытым источникам |
 | `RATEWEAVER_INSTALL` | Включён | Установка заголовков и экспорт пакета CMake |
 
@@ -167,10 +168,55 @@ ISO и подстановки псевдонимов нет. `USD` и `USDT` р�
 двоичный тип `double`. Десятичную точность, минимальные денежные единицы
 и правила округления определяет приложение.
 
-## Обновление по HTTP
+## Автоматическое обновление с RateService
+
+Для этого примера подключите `rateweaver::service` и `rateweaver::providers`.
+При каждом обновлении графа программа выводит курс USD/RUB, если он доступен.
+Для завершения нажмите Enter. Настройте [доверенные сертификаты](docs/integration.md#shared-curl-deployment-and-tls-trust)
+для HTTPS и выберите допустимый возраст котировок.
+
+```cpp
+#include <rateweaver/providers.hpp>
+#include <rateweaver/service.hpp>
+#include <iostream>
+
+int main() {
+    kurlyk::init(true);
+    {
+        rateweaver::RateService service;
+        service.add_provider(rateweaver::cbr_provider());
+        service.add_provider(rateweaver::cdn_provider("USD"));
+        service.set_on_updated([&](const auto&) {
+            if (const auto rate = service.get_rate("USD", "RUB")) {
+                std::cout << *rate << " RUB\n";
+            }
+        });
+        if (service.start()) std::cin.get();
+        service.stop();
+    }
+    kurlyk::deinit();
+}
+```
+
+Каждый поставщик получает отдельный клиент, все клиенты используют общий
+сетевой движок Kurlyk. Метод `is_ready()` сообщает о наличии непустого графа.
+Если для пары нет маршрута или котировки не прошли проверку, `get_rate()`
+вернёт пустой `std::optional`. Метод `convert()` возвращает статус и маршрут.
+Для нескольких расчётов на одной ревизии графа сохраните `snapshot()`.
+
+Для [фоновой обработки](examples/rate_service_background.cpp) вызовите
+`start()`. Если у приложения [свой цикл](examples/rate_service_manual.cpp),
+вызывайте `process()`. Первый вызов выбирает режим и закрывает регистрацию
+поставщиков. Запуском, обработкой сетевых запросов и остановкой Kurlyk управляет
+приложение. Обработчик события может запросить остановку. Владелец сервиса
+вызывает `stop()` и дожидается завершения обработки. Для повторного запуска
+создайте новый экземпляр. См. [API и жизненный цикл](docs/integration.md#rateservice-facade).
+
+## Низкоуровневое обновление по HTTP
 
 В [примере периодического обновления](examples/provider_refresh.cpp)
-приложение владеет одним клиентом Kurlyk v1.2.0. До создания `KurlykRefresh` настройте на нём sequential rate limit. Вызовите `start()`,
+приложение владеет одним клиентом Kurlyk v1.2.0. До создания `KurlykRefresh`
+настройте последовательное выполнение запросов. Вызовите `start()`,
 затем опрашивайте `poll()` в цикле обработки событий. Данные источника
 заменяются только при `Updated`. Статус `NotModified` сохраняет ревизию
 и все отметки времени. Метод `cancel()` запрещает публикацию результата

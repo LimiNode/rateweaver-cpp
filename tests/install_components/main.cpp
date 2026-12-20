@@ -7,10 +7,14 @@
 #if CONSUME_KURLYK
 #include <rateweaver/runtime/kurlyk_refresh.hpp>
 #endif
+#if CONSUME_SERVICE
+#include <rateweaver/service.hpp>
+#endif
 
 int main() {
-#if CONSUME_KURLYK
+#if CONSUME_KURLYK || CONSUME_SERVICE
     kurlyk::init(false);
+#if CONSUME_KURLYK
     {
         rateweaver::QuoteBook book;
         kurlyk::HttpClient client;
@@ -23,6 +27,15 @@ int main() {
         refresh.stop();
         if (refresh.start() != rateweaver::RefreshStatus::Stopped) return 4;
     }
+#endif
+#if CONSUME_SERVICE
+    {
+        rateweaver::RateService service;
+        if (service.is_ready() || service.is_running() || !service.start()) return 5;
+        service.stop();
+        if (service.start() || service.process() || service.get_rate("EUR", "USD")) return 6;
+    }
+#endif
     kurlyk::deinit();
 #endif
 #if CONSUME_JSON

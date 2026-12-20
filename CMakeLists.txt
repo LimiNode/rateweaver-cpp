@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(rateweaver VERSION 0.1.1 LANGUAGES CXX)
+project(rateweaver VERSION 0.2.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -74,6 +74,11 @@ if(RATEWEAVER_ENABLE_KURLYK)
     set_target_properties(rateweaver_kurlyk PROPERTIES EXPORT_NAME kurlyk)
     target_link_libraries(rateweaver_kurlyk INTERFACE
         rateweaver::rateweaver rateweaver_deps::kurlyk)
+
+    add_library(rateweaver_service INTERFACE)
+    add_library(rateweaver::service ALIAS rateweaver_service)
+    set_target_properties(rateweaver_service PROPERTIES EXPORT_NAME service)
+    target_link_libraries(rateweaver_service INTERFACE rateweaver::kurlyk)
 endif()
 
 if(RATEWEAVER_INSTALL)
@@ -98,6 +103,9 @@ if(RATEWEAVER_INSTALL)
         install(EXPORT rateweaverKurlykTargets NAMESPACE rateweaver::
             DESTINATION "${RATEWEAVER_CMAKE_INSTALL_DIR}" COMPONENT RateWeaver)
         install(FILES cmake/rateweaverKurlykDependency.cmake
+            DESTINATION "${RATEWEAVER_CMAKE_INSTALL_DIR}" COMPONENT RateWeaver)
+        install(TARGETS rateweaver_service EXPORT rateweaverServiceTargets COMPONENT RateWeaver)
+        install(EXPORT rateweaverServiceTargets NAMESPACE rateweaver::
             DESTINATION "${RATEWEAVER_CMAKE_INSTALL_DIR}" COMPONENT RateWeaver)
     endif()
     configure_package_config_file(cmake/rateweaverConfig.cmake.in
@@ -129,6 +137,11 @@ if(RATEWEAVER_BUILD_EXAMPLES)
     if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_BUILD_PROVIDERS)
         add_executable(rateweaver_provider_refresh examples/provider_refresh.cpp)
         target_link_libraries(rateweaver_provider_refresh PRIVATE rateweaver::kurlyk rateweaver::providers)
+        foreach(mode manual background)
+            add_executable(rateweaver_service_${mode} examples/rate_service_${mode}.cpp)
+            target_link_libraries(rateweaver_service_${mode} PRIVATE rateweaver::service rateweaver::providers)
+            target_compile_definitions(rateweaver_service_${mode} PRIVATE KURLYK_AUTO_INIT=0)
+        endforeach()
     endif()
 endif()
 if(RATEWEAVER_BUILD_TESTS)
@@ -136,7 +149,8 @@ if(RATEWEAVER_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 if(RATEWEAVER_IS_TOP_LEVEL AND RATEWEAVER_ENABLE_KURLYK)
-    foreach(executable rateweaver_live_providers rateweaver_provider_refresh)
+    foreach(executable rateweaver_live_providers rateweaver_provider_refresh
+            rateweaver_service_manual rateweaver_service_background)
         if(TARGET ${executable})
             rateweaver_copy_runtime_dlls(${executable})
         endif()

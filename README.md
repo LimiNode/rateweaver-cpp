@@ -7,7 +7,7 @@
 ![C++ Standard](https://img.shields.io/badge/C%2B%2B-17-orange)
 [![C++17 package](https://github.com/LimiNode/rateweaver-cpp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LimiNode/rateweaver-cpp/actions/workflows/ci.yml)
 
-[README на русском](README-RU.md) · [Changes for v0.1.1](docs/release-notes-v0.1.1.md) · [v0.1.0](docs/release-notes-v0.1.0.md)
+[README на русском](README-RU.md) · [v0.2.0 candidate](docs/release-notes-v0.2.0.md) · [Changes for v0.1.1](docs/release-notes-v0.1.1.md) · [v0.1.0](docs/release-notes-v0.1.0.md)
 
 RateWeaver is a header-only library for valuing amounts in another currency.
 Supply your own quotes or parse daily reference rates from the CDN, CBR or ECB
@@ -75,7 +75,7 @@ and install commands. For an installed consumer, put the installation prefix
 on `CMAKE_PREFIX_PATH` and link the target.
 
 ```cmake
-find_package(rateweaver 0.1.1 CONFIG REQUIRED)
+find_package(rateweaver 0.2.0 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE rateweaver::rateweaver)
 ```
 
@@ -91,9 +91,10 @@ RateWeaver. Compatible host targets always take precedence. See the
 | CDN and CBR JSON | `<rateweaver/providers.hpp>` | `rateweaver::providers` | `RATEWEAVER_BUILD_PROVIDERS` |
 | ECB XML | `<rateweaver/providers/ecb.hpp>` | `rateweaver::ecb` | `RATEWEAVER_ENABLE_ECB` |
 | HTTP refresh | `<rateweaver/runtime.hpp>` | `rateweaver::kurlyk` | `RATEWEAVER_ENABLE_KURLYK` |
+| Provider service facade | `<rateweaver/service.hpp>` | `rateweaver::service` | `RATEWEAVER_ENABLE_KURLYK` |
 
 Optional components default to off. Request the corresponding installed
-components by name, e.g. `find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS providers kurlyk)`.
+components by name, e.g. `find_package(rateweaver 0.2.0 CONFIG REQUIRED COMPONENTS providers service)`.
 For narrower offline includes use `<rateweaver/core.hpp>`,
 `<rateweaver/aggregation.hpp>` or `<rateweaver/routing.hpp>`.
 
@@ -102,7 +103,7 @@ For narrower offline includes use `<rateweaver/core.hpp>`,
 | `RATEWEAVER_DEPENDENCY_MODE` | `BUNDLED` standalone, `EXISTING` embedded | Pinned submodules or host targets and packages |
 | `RATEWEAVER_CURL_MODE` | `AUTO` | Resolve libcurl through `SYSTEM`, `PREBUILT` or `SOURCE` |
 | `RATEWEAVER_BUILD_TESTS` | On standalone, off embedded | Offline tests, loopback servers and independent consumers |
-| `RATEWEAVER_BUILD_EXAMPLES` | Off | Conversion and, with HTTP and JSON enabled, persistent refresh |
+| `RATEWEAVER_BUILD_EXAMPLES` | Off | Conversion, persistent refresh and service examples with HTTP and JSON |
 | `RATEWEAVER_BUILD_LIVE_SMOKE` | Off | Diagnostic HTTPS requests to the public feeds |
 | `RATEWEAVER_INSTALL` | On | Headers and exported CMake package |
 
@@ -148,7 +149,50 @@ the corresponding historical quotes. Convert known currency components before
 adding them. The host chooses decimal precision, minor units and rounding for
 accounting. RateWeaver uses binary `double`.
 
-## Optional HTTP refresh
+## Automatic updates with RateService
+
+Link `rateweaver::service` and `rateweaver::providers` for this example.
+The program prints the available USD/RUB rate after each graph update until
+you press Enter. Configure [TLS trust](docs/integration.md#shared-curl-deployment-and-tls-trust)
+for the feeds and choose a freshness policy for your application.
+
+```cpp
+#include <rateweaver/providers.hpp>
+#include <rateweaver/service.hpp>
+#include <iostream>
+
+int main() {
+    kurlyk::init(true);
+    {
+        rateweaver::RateService service;
+        service.add_provider(rateweaver::cbr_provider());
+        service.add_provider(rateweaver::cdn_provider("USD"));
+        service.set_on_updated([&](const auto&) {
+            if (const auto rate = service.get_rate("USD", "RUB")) {
+                std::cout << *rate << " RUB\n";
+            }
+        });
+        if (service.start()) std::cin.get();
+        service.stop();
+    }
+    kurlyk::deinit();
+}
+```
+
+Each provider gets a dedicated client on the shared Kurlyk runtime.
+`is_ready()` means a nonempty graph is available. An individual pair can
+still fail policy or have no route, in which case `get_rate()` returns an
+empty optional. Use `convert()` for status and route details, or retain
+`snapshot()` for several conversions on one graph revision.
+
+The [background example](examples/rate_service_background.cpp) uses `start()`.
+For an [application loop](examples/rate_service_manual.cpp), call `process()`
+instead. The first call selects the service mode and closes registration.
+The host owns Kurlyk startup, network progress and teardown. A callback can
+request stop. The owner calls `stop()` to wait for completion. Create a
+new service to restart. See the [API and lifecycle](docs/integration.md#rateservice-facade).
+
+## Low-level HTTP refresh
 
 The [persistent-client example](examples/provider_refresh.cpp) uses one
 host-owned Kurlyk v1.2.0 client. Configure its sequential rate limit before

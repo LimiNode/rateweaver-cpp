@@ -12,7 +12,7 @@ configure, not during CTest.
 | Submodule | Release | Exact commit | Used by |
 | --- | --- | --- | --- |
 | `external/time-shield-cpp` | v2.0.0 | `d5f1203f24341e4146af35d5bb36e762056d181f` | Required Core types, UTC/monotonic clocks, calendar conversion |
-| `external/kurlyk` | v1.2.0 | `509a5fc25139d98e19ccfc8024dfaa8e6cfdcf3d` | Optional native async refresh |
+| `external/kurlyk` | v1.2.0 | `509a5fc25139d98e19ccfc8024dfaa8e6cfdcf3d` | Optional native async refresh and RateService |
 | `external/json` | v3.12.0 | `55f93686c01528224f448c19128836e7df245f72` | Optional CDN/CBR JSON parsers |
 | `external/pugixml` | v1.16 | `c8033ce9d039e7f9d134877c363397b3cfe20816` | Optional ECB XML parser |
 | `external/curl` | curl-8_24_0 | `e84766b621302deca6061aa5687a24e73bfaabbe` | Optional `SOURCE` libcurl build; not needed for MinGW `PREBUILT` |
@@ -26,7 +26,8 @@ links `time_shield::time_shield` transitively. Installed Core consumers discover
 `TimeShield >= 2.0` unless the host already supplies that target. No header-path
 probing or alternate clock/calendar implementation chooses a different major.
 
-The v0.1.1 release updates only the Kurlyk gitlink from the v0.1.0 release.
+The v0.2.0 candidate retains all v0.1.1 gitlinks. The v0.1.1 release
+updated only the Kurlyk gitlink from the v0.1.0 release.
 The [original acquisition check](validation.md#clean-dependency-acquisition)
 records the previous graph. The [current qualification](validation.md)
 covers the new Kurlyk client with the same curl, TLS and parser dependencies.
@@ -148,9 +149,11 @@ an existing target name alone cannot validate every ABI/feature combination.
 
 ## Installed consumers
 
-Use `find_package(rateweaver CONFIG REQUIRED)` for Core; select components
-`providers`, `ecb`, `kurlyk` as needed. The consumer discovers dependencies in
-their own prefixes; RateWeaver exports no absolute source include directory.
+Use `find_package(rateweaver CONFIG REQUIRED)` for Core. Select components
+`providers`, `ecb`, `kurlyk` and `service` as needed. Requesting `service`
+also imports `rateweaver::kurlyk`. Add `providers` or `ecb` only for the
+corresponding parsers. The consumer discovers dependencies in their own
+prefixes. RateWeaver exports no absolute source include directory.
 The optional HTTP component accepts an existing native kurlyk target/package or
 the separately named `RateWeaverKurlykHttp` package. Both package searches
 require version 1.2.0 or a compatible later version. When the application

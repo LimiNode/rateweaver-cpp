@@ -4,8 +4,9 @@ find_package(rateweaver 0.1 CONFIG REQUIRED)
 if(RATEWEAVER_TEST_OPTIONAL_DEPENDENCIES_UNAVAILABLE)
     # The CTest harness disables JSON/XML/HTTP discovery to verify that optional
     # component failure preserves the independently usable installed core.
-    find_package(rateweaver 0.1 CONFIG REQUIRED OPTIONAL_COMPONENTS providers ecb kurlyk)
+    find_package(rateweaver 0.1 CONFIG REQUIRED OPTIONAL_COMPONENTS providers ecb kurlyk service)
     if(rateweaver_providers_FOUND OR rateweaver_ecb_FOUND OR rateweaver_kurlyk_FOUND OR
+        rateweaver_service_FOUND OR TARGET rateweaver::service OR
         TARGET rateweaver::providers OR TARGET rateweaver::ecb OR TARGET rateweaver::kurlyk)
         message(FATAL_ERROR "Optional components ignored disabled dependency discovery")
     endif()

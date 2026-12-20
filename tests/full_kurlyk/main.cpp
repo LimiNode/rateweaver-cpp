@@ -1,4 +1,5 @@
 #include <rateweaver/runtime/kurlyk_refresh.hpp>
+#include <rateweaver/service.hpp>
 
 #include <chrono>
 #include <iostream>
@@ -38,6 +39,11 @@ int main(int argc, char** argv) {
                                            std::nullopt, at);
                 return parsed;
             }};
+            RateService service;
+            ProviderOptions options;
+            options.configure_client = [](auto& http) { http.set_direct_connection(true); };
+            service.add_provider(provider, options);
+            service.process();
             KurlykRefresh refresh(book, client, std::move(provider), {0, 4096, false},
                                   [] { return 1704196800000LL; });
             if (refresh.start() != RefreshStatus::Started) throw std::runtime_error("host HTTP admission failed");
@@ -49,6 +55,13 @@ int main(int argc, char** argv) {
                 std::this_thread::sleep_for(1ms);
             if (!result || result->status != RefreshStatus::Updated || book.snapshot().revision != 1)
                 throw std::runtime_error("full host native refresh failed");
+            while (!service.is_ready() && std::chrono::steady_clock::now() < deadline) {
+                service.process();
+                std::this_thread::sleep_for(1ms);
+            }
+            if (service.get_rate("USD", "EUR") != 0.8)
+                throw std::runtime_error("full host service conversion failed");
+            service.stop();
         }
         kurlyk::deinit();
         std::cout << "full upstream kurlyk: C++17, two translation units, one runtime, HTTP and WebSocket lifecycle passed\n";

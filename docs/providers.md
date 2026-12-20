@@ -22,6 +22,59 @@ midnight as day-resolution effective markers. CBR's timestamp is normalized to
 UTC. `retrieved_at` records successful final-response completion. Retrieval never
 replaces known source time merely to make old data fresh.
 
+## RateService configuration
+
+`rateweaver::service` owns a persistent `kurlyk::HttpClient` and a
+`KurlykRefresh` per source. Each uses the application's shared Kurlyk runtime.
+Register sources before the first `process()` or `start()`. A provider needs
+a unique nonempty ID, a nonempty URL and a parser. See the [service
+contract](integration.md#rateservice-facade) for the processing modes,
+snapshot lifetime, callback order and shutdown.
+
+| `ProviderOptions` field | Default | Meaning |
+| --- | --- | --- |
+| `refresh.min_interval_ms` | 60000 | Minimum monotonic time between starts for this source, including failures. Zero permits a new start as soon as the last result is consumed. |
+| `refresh.max_body_bytes` | 1048576 | Positive decoded body limit per attempt. |
+| `refresh.accept_partial` | false | Set true to replace the entire previous batch with the valid part of a partial response. |
+| `refresh.max_receive_memory_bytes` | 0 | Preserve the client's native receive budget. A positive value overrides it per attempt. |
+| `timeout_seconds` | 15 | Native request timeout. |
+| `connect_timeout_seconds` | 5 | Native connection timeout. |
+| `retry_attempts` | 2 | Kurlyk attempt limit including the initial request. Two permits one retry for a retryable result. |
+| `retry_delay_ms` | 250 | Native delay before retry. |
+| `configure_client` | empty | Optional `std::function<void(kurlyk::HttpClient&)>` called synchronously at registration. |
+
+Negative intervals, timeouts, retry counts or delays are invalid. The
+`refresh` member is the same `RefreshOptions` used by `KurlykRefresh`.
+Independent source intervals do not change the service worker's polling
+period. Network latency, retry time and the next available tick affect
+when an update becomes visible.
+
+```cpp
+rateweaver::ProviderOptions daily;
+daily.refresh.min_interval_ms = 3600000;
+daily.configure_client = [](kurlyk::HttpClient& client) {
+    client.set_ca_file("trusted-ca-bundle.crt");
+};
+service.add_provider(rateweaver::cbr_provider(), daily);
+```
+
+The hook runs after timeouts and retry settings, outside the service mutex.
+Use it for TLS, headers or proxy policy. The client reference is borrowed
+for this call only. Do not retain it or submit requests. An exception aborts
+registration and propagates to the caller. The service then sets
+`max_in_flight` to zero and applies `set_rate_limit(0, 1000, RL_GENERAL, true)`.
+This disables the general frequency quota while preserving sequential
+execution. A new refresh can queue while the previous native callback returns.
+`KurlykRefresh` configures the provider URL, streaming, body limit, optional
+receive budget and valid 304 status.
+
+Only `Updated` replaces a source batch. The last accepted quotes survive a
+failure or validated 304. If another source updates on that pass, its new
+graph still includes the preserved batch. Apply freshness policy when reading.
+The service delivers `ProviderResultEvent` for completed refreshes and
+`RatesUpdatedEvent` for a new graph. Both are synchronous on the processing
+thread. See [events and snapshots](integration.md#events-and-snapshots).
+
 ## Persistent client and host polling
 
 The [bundled HTTP target](dependencies.md) uses Kurlyk v1.2.0 with explicit
@@ -30,7 +83,7 @@ existing target, including WebSocket, authentication and TLS settings. Use
 one set of feature and startup macros across translation units.
 
 ```cmake
-find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS providers kurlyk)
+find_package(rateweaver 0.2.0 CONFIG REQUIRED COMPONENTS providers kurlyk)
 target_link_libraries(my_app PRIVATE rateweaver::providers rateweaver::kurlyk)
 ```
 
@@ -94,7 +147,7 @@ interval is independent of Kurlyk's request rate limits.
 The host calls `tick()` periodically. Do not mutate the client concurrently
 or independently publish the same source. Different clients may publish to
 one `QuoteBook`. A shared `HttpRateLimitHandlePtr` can coordinate clients.
-RateWeaver adds no network queue, retry engine, rate counter or worker.
+`KurlykRefresh` adds no network queue, retry engine, rate counter or worker.
 
 | Operation | Contract |
 | --- | --- |
