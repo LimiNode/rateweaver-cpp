@@ -110,6 +110,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     self.respond(200, CDN, {"ETag": '"stable-v1"'})
                 return
+            if path == "/service-sequence":
+                # Close-delimited HTTP makes the server send FIN first. Long series
+                # otherwise leave thousands of client ports in TIME_WAIT on Windows.
+                self.send_response(200)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(CDN)
+                return
             if path == "/service-preserve":
                 if count == 1:
                     self.respond(200, CDN, {"ETag": '"keep"'})

@@ -19,7 +19,10 @@ Simple-WebSocket-Server submodules to repeat the oldest full-client test.
 The Linux and MSVC Release jobs set both options. The sequence check fails if
 eight seconds pass without a publication, or if any event or revision is missing.
 The process timeout scales with the requested count because Windows can round
-short sleeps up to a full scheduler tick. CTest only uses local fixtures by default.
+short sleeps up to a full scheduler tick. The local sequence endpoint ends each
+HTTP response by closing its side first. This limits client port pressure when
+running thousands of connections in parallel test processes. CTest only uses
+local fixtures by default.
 
 ```sh
 ctest --test-dir build -C Release -V -R '^rateweaver_(installed_clients|service_manual|service_background)$'

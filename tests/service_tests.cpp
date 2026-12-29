@@ -452,10 +452,15 @@ void sequence(Host& host, bool background, int target) {
         client.set_direct_connection(true);
         client.set_max_in_flight(1); // Must be replaced by sequential admission.
     };
-    service.add_provider(host.feed("/cdn"), config);
+    service.add_provider(host.feed("/service-sequence"), config);
     service.set_on_provider_result([&](const ProviderResultEvent& event) {
         ++results;
         if (event.result.status != RefreshStatus::Updated || event.result.attempts != 1) {
+            std::cerr << "Unexpected provider result " << results
+                      << " status=" << static_cast<int>(event.result.status)
+                      << " attempts=" << event.result.attempts << " HTTP=" << event.result.http_status
+                      << " native=" << event.result.native_error
+                      << " diagnostic=" << event.result.diagnostic << '\n';
             failed = true;
             service.stop();
         }
