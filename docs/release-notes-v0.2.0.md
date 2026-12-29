@@ -29,6 +29,9 @@ Only the Kurlyk pin advances to 1.2.1. Full external 1.2.0 remains supported.
 The bundled HTTP headers have their own include root so they cannot replace
 the full client's generated WebSocket bridge. Upgrade an older bundled SDK
 in a [clean prefix](integration.md#installed-http-client).
+The aggregation header accepts a pre-existing Windows `max` macro.
+For [shared hosts](integration.md#one-client-for-several-libraries), select the
+full client before importing either consumer.
 
 Core remains independent of HTTP, JSON and XML.
 The service imports the HTTP component and can use custom parsers without

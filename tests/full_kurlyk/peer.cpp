@@ -1,4 +1,7 @@
+// Exercise a host that includes native headers before the service.
+#include <kurlyk.hpp>
 #include <rateweaver/runtime/kurlyk_refresh.hpp>
+#include <rateweaver/service.hpp>
 
 #include <atomic>
 #include <chrono>

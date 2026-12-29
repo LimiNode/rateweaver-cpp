@@ -6,7 +6,9 @@ On `feff7e8` with both clients at 1.2.0, CMake selected `kurlyk::kurlyk`,
 but GCC found the HTTP bundle's raw WebSocket bridge first and failed
 to include `client_ws.hpp`. The [installed-client test](../tests/installed_clients.py)
 builds a two-translation-unit application linking only `rateweaver::service`.
-It reads the compiler's dependencies for both units, checks feature macros,
+One unit includes the service first. The other includes Kurlyk first to expose
+Windows macros that can also be present in a host application. The test
+reads the compiler's dependencies for both units, checks feature macros,
 performs local HTTP and (with a full client) WebSocket echo, then checks
 a separate HTTP request after service shutdown. It exercises separate,
 relocated prefixes and both orders of installation into a clean shared prefix.

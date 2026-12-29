@@ -68,6 +68,37 @@ To install the application-facing component alone, use
 `cmake --install build --component RateWeaver --prefix /path/to/sdk` and
 provide Time Shield and all selected optional dependencies separately.
 
+### One client for several libraries
+
+A later `find_package(kurlyk)` cannot change a choice already made by
+`rateweaver::service`. Loading the HTTP-only component first and linking a
+second library with the full client can mix AUTH and OAuth definitions and
+disable WebSocket. A host that needs all features can reject this combination
+at configure time. For example, with the optional ProxyQ transport and both
+libraries' JSON providers installed, use the common parent scope.
+
+```cmake
+find_package(kurlyk 1.2.1 EXACT CONFIG REQUIRED)
+find_package(rateweaver 0.2.0 EXACT CONFIG REQUIRED COMPONENTS service providers)
+find_package(proxyq 0.1.0 EXACT CONFIG REQUIRED COMPONENTS kurlyk providers)
+get_target_property(selected rateweaver_deps::kurlyk INTERFACE_LINK_LIBRARIES)
+if(NOT selected STREQUAL "kurlyk::kurlyk")
+    message(FATAL_ERROR "Select the full Kurlyk client before loading RateWeaver")
+endif()
+target_link_libraries(my_application PRIVATE rateweaver::service rateweaver::providers
+                                             proxyq::kurlyk proxyq::providers)
+target_compile_definitions(my_application PRIVATE KURLYK_AUTO_INIT=0)
+rateweaver_copy_runtime_dlls(my_application)
+```
+
+With `add_subdirectory`, provide the same full `kurlyk::kurlyk` target before
+either library and set `RATEWEAVER_DEPENDENCY_MODE=EXISTING`. Supply the
+common Time Shield and JSON targets in that parent. Check the selection
+after both subdirectories. Keep a single set of Kurlyk feature flags on
+all host targets, including the ones built from separate translation units.
+Verify compiler dependencies for both header orders. The application owns
+the common runtime and shuts it down after the last client has stopped.
+
 ### Shared curl deployment and TLS trust
 
 The MinGW binary fallback uses `libcurl-x64.dll` and its matching import
