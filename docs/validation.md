@@ -33,6 +33,10 @@ ctest --test-dir build -C Release -V -R '^rateweaver_(installed_clients|service_
 The service suite checks matched source events and consecutive graph revisions
 in all four processing combinations. A validated 304, invalid JSON, an oversized
 body and a truncated transfer preserve the snapshot and observation times.
+The loopback feed also sends a valid JSON prefix, a raw NUL and a second
+document. The service reports a parse error and retains the graph and ETag
+until the next valid response. Parser tests cover both byte orders of
+UTF-16 and UTF-32, zero code units and incomplete trailing units.
 Two external stop callers wait for an active handler. The core suite prices
 a mixed USD, RUB and USDT batch at the inclusive age limit and one millisecond
 later on the same graph. It covers negative and zero amounts, unknown currency,

@@ -127,12 +127,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.respond(200, b"{")
                 elif count == 4:
                     self.respond(200, CDN + b" " * 2048)
-                else:
+                elif count == 5:
                     # An incomplete response after headers avoids reliance on an idle port.
                     self.send_response(200)
                     self.send_header("Content-Length", "100")
                     self.end_headers()
                     self.close_connection = True
+                elif count == 6:
+                    damaged = CDN.replace(b"0.8", b"0.91") + b"\x00" + CDN
+                    self.respond(200, damaged, {"ETag": '"invalid"'})
+                elif self.headers.get("If-None-Match") == '"keep"':
+                    self.respond(200, CDN.replace(b"0.8", b"0.83"))
+                else:
+                    self.respond(400, b"lost the last valid ETag")
                 return
             if path == "/service-flaky":
                 if count == 1:

@@ -198,6 +198,13 @@ previous quotes and revision. Partial results do too unless `accept_partial`
 explicitly permits replacing the source snapshot with its valid subset.
 QuoteBook independently validates source ownership and the complete batch.
 
+CDN and CBR reject a raw NUL anywhere in the JSON body, including after a
+complete object. The JSON escape `\u0000` is valid in unused string metadata.
+ECB rejects a zero code unit and an incomplete final unit in the detected
+XML encoding. Individual zero bytes in UTF-16 and UTF-32 are expected.
+These failures produce `Malformed` and `RefreshStatus::ParseError` even when
+`accept_partial` is enabled. The last accepted ETag remains in use.
+
 Successful publication saves the ETag. An expected 304 returns NotModified
 without changing revision or publication/effective/retrieval timestamps.
 Unsolicited 304 is an error. UTC retrieval time is captured in the final native

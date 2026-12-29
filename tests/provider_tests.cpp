@@ -5,15 +5,20 @@
 #endif
 #if RATEWEAVER_TEST_ECB
 #include <rateweaver/providers/ecb.hpp>
+#include <pugixml.hpp>
+#include <sstream>
 #endif
 
 #include <atomic>
+#include <cstddef>
 #include <fstream>
 #include <functional>
 #include <future>
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -34,6 +39,18 @@ std::string fixture(const std::string& name) {
     std::ifstream stream(std::string(RATEWEAVER_FIXTURE_DIR) + "/" + name, std::ios::binary);
     if (!stream) throw std::runtime_error("fixture missing: " + name);
     return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+}
+
+void check_malformed(const rateweaver::Provider& provider, std::string_view body) {
+    const auto result = provider.parse(body, now);
+    CHECK(result.status == rateweaver::ParseStatus::Malformed);
+    CHECK(result.quotes.empty());
+}
+
+void check_response_length(const rateweaver::Provider& provider, const std::string& body) {
+    CHECK(provider.parse(body + " \t\r\n", now).status == rateweaver::ParseStatus::Success);
+    check_malformed(provider, body + '\0');
+    check_malformed(provider, body + '\0' + body);
 }
 
 const rateweaver::Quote& find(const rateweaver::ParseResult& parsed, std::string_view from, std::string_view to) {
@@ -103,6 +120,7 @@ void timestamps() {
 void json_providers() {
     const auto cdn = rateweaver::cdn_provider("usd");
     CHECK(cdn.source_id == "cdn:usd");
+    check_response_length(cdn, fixture("cdn.json"));
     CHECK(cdn.url.find("/usd.json") != std::string::npos);
     const auto parsed = cdn.parse(fixture("cdn.json"), now);
     CHECK(parsed.status == rateweaver::ParseStatus::Success);
@@ -115,6 +133,7 @@ void json_providers() {
     CHECK(eur.origin == rateweaver::QuoteOrigin::Observed);
     CHECK(cdn.parse("{", now).status == rateweaver::ParseStatus::Malformed);
     CHECK(!cdn.parse(R"({"date":"2024-01-02","usd":{"eur":1,"eur":2}})", now));
+    CHECK(cdn.parse(R"({"date":"2024-01-02","usd":{"eur":1},"meta":"\u0000"})", now));
     CHECK(cdn.parse(R"({"date":"2024-01-02","usd":{}})", now).status == rateweaver::ParseStatus::NoData);
     CHECK(!cdn.parse(R"({"date":"2024-02-30","usd":{"eur":1}})", now));
     CHECK(!cdn.parse(R"({"date":"2024-01-02","usd":[]})", now));
@@ -127,6 +146,9 @@ void json_providers() {
     CHECK(!cdn.parse(R"({"date":"2024-01-02","usd":{"eur":"1"}})", now));
 
     const auto cbr = rateweaver::cbr_provider();
+    check_response_length(cbr, fixture("cbr.json"));
+    CHECK(cbr.parse(R"({"Date":"2024-01-02T08:30:00Z","meta":"\u0000",)"
+                    R"("Valute":{"a":{"CharCode":"USD","Nominal":1,"Value":90}}})", now));
     CHECK(cbr.url.find("cbr-xml-daily.ru") != std::string::npos);
     const auto rub = cbr.parse(fixture("cbr.json"), now);
     CHECK(rub.status == rateweaver::ParseStatus::Success);
@@ -171,8 +193,34 @@ void json_providers() {
 #endif
 
 #if RATEWEAVER_TEST_ECB
+void wide_ecb_responses(const rateweaver::Provider& ecb) {
+    pugi::xml_document feed;
+    CHECK(feed.load_string(fixture("ecb.xml").c_str()));
+    // U+0100 between ASCII characters creates unaligned runs of zero bytes.
+    CHECK(feed.document_element().child("gesmes:subject").text().set("A\xc4\x80Z"));
+    for (const auto encoding : {pugi::encoding_utf16_le, pugi::encoding_utf16_be,
+                                pugi::encoding_utf32_le, pugi::encoding_utf32_be}) {
+        std::ostringstream stream;
+        feed.save(stream, "", pugi::format_raw | pugi::format_write_bom, encoding);
+        const auto body = stream.str();
+        const auto parsed = ecb.parse(body, now);
+        CHECK(parsed.status == rateweaver::ParseStatus::Success && parsed.quotes.size() == 3);
+        CHECK(find(parsed, "EUR", "USD").rate == 1.25);
+        const bool utf16 = encoding == pugi::encoding_utf16_le || encoding == pugi::encoding_utf16_be;
+        const std::size_t width = utf16 ? 2 : 4;
+        const std::string zero(width, '\0');
+        check_malformed(ecb, body + zero);
+        check_malformed(ecb, body + zero + body);
+        for (std::size_t tail = 1; tail < width; ++tail) {
+            check_malformed(ecb, body + std::string(tail, 'x'));
+        }
+    }
+}
+
 void ecb_provider() {
     const auto ecb = rateweaver::ecb_provider();
+    check_response_length(ecb, fixture("ecb.xml"));
+    wide_ecb_responses(ecb);
     CHECK(ecb.url.find("ecb.europa.eu") != std::string::npos);
     const auto parsed = ecb.parse(fixture("ecb.xml"), now);
     CHECK(parsed.status == rateweaver::ParseStatus::Success);

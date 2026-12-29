@@ -178,28 +178,38 @@ void preserve_observations(Host& host) {
     RateService service(settings());
     auto config = direct(0);
     config.refresh.max_body_bytes = 1024;
+    config.refresh.accept_partial = true; // A malformed document never qualifies as a partial batch.
     service.add_provider(host.feed("/service-preserve"), config);
-    std::vector<RefreshStatus> results;
+    std::vector<RefreshResult> results;
     int publications = 0;
-    service.set_on_provider_result([&](const auto& event) { results.push_back(event.result.status); });
+    service.set_on_provider_result([&](const auto& event) { results.push_back(event.result); });
     service.set_on_updated([&](const auto&) { ++publications; });
     host.until("initial graph", [&] { return service.process() && service.is_ready(); });
     const auto graph = service.snapshot();
-    CHECK(graph->revision() == 1 && results == std::vector<RefreshStatus>{RefreshStatus::Updated});
+    CHECK(graph->revision() == 1 && results.size() == 1 && results.front().status == RefreshStatus::Updated);
     const auto first = service.convert(1, "USD", "EUR");
     CHECK(first && first.route.size() == 1 && !first.route[0].contributors.empty());
     const auto& original = first.route[0].contributors.front().quote;
     for (auto expected : {RefreshStatus::NotModified, RefreshStatus::ParseError,
-                          RefreshStatus::ResponseTooLarge, RefreshStatus::NetworkError}) {
+                          RefreshStatus::ResponseTooLarge, RefreshStatus::NetworkError,
+                          RefreshStatus::ParseError}) {
         const auto next = results.size() + 1;
         host.until("non-publishing response", [&] { return service.process() && results.size() >= next; });
-        CHECK(results.back() == expected && results.size() == next);
+        CHECK(results.size() == next && results.back().status == expected);
+        if (expected == RefreshStatus::ParseError) {
+            CHECK(results.back().http_status == 200 && results.back().parse_status == ParseStatus::Malformed);
+        }
         CHECK(service.snapshot() == graph && publications == 1);
         const auto kept = service.convert(1, "USD", "EUR");
         CHECK(kept && kept.amount == 0.8);
         const auto& quote = kept.route[0].contributors.front().quote;
         CHECK(quote.retrieved_at == original.retrieved_at && quote.effective_at == original.effective_at);
     }
+    const auto next = results.size() + 1;
+    host.until("recovery after malformed response", [&] { return service.process() && results.size() >= next; });
+    CHECK(results.size() == next && results.back().status == RefreshStatus::Updated);
+    CHECK(publications == 2 && service.snapshot()->revision() == 2);
+    CHECK(service.get_rate("USD", "EUR") == 0.83 && graph->revision() == 1);
     service.stop();
 }
 

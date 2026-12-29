@@ -42,6 +42,25 @@ inline bool is_ecb_cube(pugi::xml_node node) {
         xml_namespace(node) == "http://www.ecb.int/vocabulary/2002-08-01/eurofxref";
 }
 
+// A zero code unit can terminate parsing early. Individual zero bytes are
+// normal in UTF-16 and UTF-32, so check only aligned units in the original body.
+inline bool complete_xml_units(std::string_view body, pugi::xml_encoding encoding) noexcept {
+    std::size_t width;
+    switch (encoding) {
+        case pugi::encoding_utf16_le:
+        case pugi::encoding_utf16_be: width = 2; break;
+        case pugi::encoding_utf32_le:
+        case pugi::encoding_utf32_be: width = 4; break;
+        default: return body.find('\0') == std::string_view::npos;
+    }
+    if (body.size() % width != 0) return false;
+    const std::string_view zero("\0\0\0\0", width);
+    for (std::size_t i = 0; i < body.size(); i += width) {
+        if (body.substr(i, width) == zero) return false;
+    }
+    return true;
+}
+
 } // namespace provider_detail
 
 /// \brief Parses the official daily ECB XML feed without requiring JSON or HTTP.
@@ -51,7 +70,8 @@ inline Provider ecb_provider() {
         [source](std::string_view body, ts_ms_t retrieved) {
             ParseResult result;
             pugi::xml_document document;
-            if (!document.load_buffer(body.data(), body.size())) {
+            const auto parsed = document.load_buffer(body.data(), body.size());
+            if (!parsed || !provider_detail::complete_xml_units(body, parsed.encoding)) {
                 result.diagnostic = "Malformed ECB XML";
                 return result;
             }
