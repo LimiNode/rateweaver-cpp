@@ -115,13 +115,17 @@ if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_BUILD_PROVIDERS)
         RATEWEAVER_TEST_PUBLICATIONS=${RATEWEAVER_TEST_PUBLICATIONS})
     set_target_properties(rateweaver_service_tests PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+    # Each invocation runs two series. Allow 125 ms per update plus the other fixtures.
+    math(EXPR service_timeout "90 + 2 * ${RATEWEAVER_TEST_PUBLICATIONS} / 8")
+    math(EXPR service_ctest_timeout "${service_timeout} + 10")
     add_test(NAME rateweaver_service_manual COMMAND Python3::Interpreter
         "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
-        --exe $<TARGET_FILE:rateweaver_service_tests> --timeout 270 --manual)
+        --exe $<TARGET_FILE:rateweaver_service_tests> --timeout ${service_timeout} --manual)
     add_test(NAME rateweaver_service_background COMMAND Python3::Interpreter
         "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
-        --exe $<TARGET_FILE:rateweaver_service_tests> --timeout 270)
-    set_tests_properties(rateweaver_service_manual rateweaver_service_background PROPERTIES TIMEOUT 280)
+        --exe $<TARGET_FILE:rateweaver_service_tests> --timeout ${service_timeout})
+    set_tests_properties(rateweaver_service_manual rateweaver_service_background
+        PROPERTIES TIMEOUT ${service_ctest_timeout})
     foreach(mode manual background)
         if(TARGET rateweaver_service_${mode})
             add_test(NAME rateweaver_service_${mode}_example COMMAND Python3::Interpreter

@@ -469,17 +469,31 @@ void sequence(Host& host, bool background, int target) {
         if (++updates == target || failed) service.stop();
     });
     if (background) CHECK(service.start());
-    const auto deadline = Clock::now() + 120s;
-    while (updates < target && !failed && Clock::now() < deadline) {
+    // A sub-millisecond sleep can take an entire scheduler tick on Windows.
+    // Bound a stall independently of the number of requested publications.
+    const auto started = Clock::now();
+    auto last_progress = started;
+    int observed = 0;
+    while (observed < target && !failed) {
         if (host.manual) kurlyk::process();
         if (!background) service.process();
+        const int current = updates.load();
+        if (current != observed) {
+            observed = current;
+            last_progress = Clock::now();
+        } else if (Clock::now() - last_progress >= 8s) {
+            service.stop();
+            throw std::runtime_error("no publication for 8s after revision " + std::to_string(observed));
+        }
         std::this_thread::sleep_for(100us);
     }
     service.stop();
     const auto graph = service.snapshot();
     std::cout << "Kurlyk worker=" << !host.manual << " service worker=" << background
               << " provider results=" << results << " updates=" << updates
-              << " final revision=" << (graph ? graph->revision() : 0) << '\n';
+              << " final revision=" << (graph ? graph->revision() : 0)
+              << " elapsed_ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(
+                     Clock::now() - started).count() << '\n';
     CHECK(!failed && results == target && updates == target && graph &&
           graph->revision() == static_cast<std::uint64_t>(target));
 }

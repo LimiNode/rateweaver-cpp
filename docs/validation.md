@@ -16,7 +16,10 @@ Run the [native build](dependencies.md#bundled-standalone) with
 Set `RATEWEAVER_TEST_KURLYK_120_SOURCE_DIR` to an independent checkout of
 `509a5fc25139d98e19ccfc8024dfaa8e6cfdcf3d` with its Asio and
 Simple-WebSocket-Server submodules to repeat the oldest full-client test.
-The Linux Release job sets both options. CTest only uses local fixtures.
+The Linux and MSVC Release jobs set both options. The sequence check fails if
+eight seconds pass without a publication, or if any event or revision is missing.
+The process timeout scales with the requested count because Windows can round
+short sleeps up to a full scheduler tick. CTest only uses local fixtures by default.
 
 ```sh
 ctest --test-dir build -C Release -V -R '^rateweaver_(installed_clients|service_manual|service_background)$'
