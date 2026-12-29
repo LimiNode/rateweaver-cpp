@@ -1,8 +1,8 @@
-# Kurlyk v1.2.0 integration contract
+# Kurlyk v1.2.1 integration contract
 
-The bundled HTTP component pins [Kurlyk v1.2.0](https://github.com/LimiNode/kurlyk/releases/tag/v1.2.0)
-at `509a5fc25139d98e19ccfc8024dfaa8e6cfdcf3d`. This page describes the
-[RateWeaver adapter](../include/rateweaver/runtime.hpp).
+The bundled HTTP component pins [Kurlyk v1.2.1](https://github.com/LimiNode/kurlyk/releases/tag/v1.2.1)
+at `8998ca6f167f7bfc6e34742149cbeafc2900eb7c`. Full external Kurlyk v1.2.0 remains supported.
+This page describes the [RateWeaver adapter](../include/rateweaver/runtime.hpp).
 The [previous audit](https://github.com/LimiNode/rateweaver-cpp/blob/v0.1.0/docs/kurlyk-limitations.md)
 documents v1.1.1 for users of RateWeaver v0.1.0.
 
@@ -34,14 +34,14 @@ pattern. `KurlykRefresh::current` still prevents overlapping logical refresh
 operations for one adapter.
 
 `start()` uses the callback overload of
-[`HttpClient::request_with_id`](https://github.com/LimiNode/kurlyk/blob/v1.2.0/include/kurlyk/http/HttpClient.hpp).
+[`HttpClient::request_with_id`](https://github.com/LimiNode/kurlyk/blob/v1.2.1/include/kurlyk/http/HttpClient.hpp).
 A zero ID means refusal with no callback. The adapter exposes that failure
 through `poll()` as `NetworkError` with a diagnostic. The native API does
 not supply a more specific reason through this overload.
 
 `cancel()` prevents the current operation from publishing. `stop()` also
 prevents subsequent starts. Both request native cancellation through
-[`try_cancel_request_by_id`](https://github.com/LimiNode/kurlyk/blob/v1.2.0/include/kurlyk/http/utils.hpp)
+[`try_cancel_request_by_id`](https://github.com/LimiNode/kurlyk/blob/v1.2.1/include/kurlyk/http/utils.hpp)
 outside the adapter mutex. The destructor calls `stop()`. The adapter never
 cancels the client's entire group.
 
@@ -92,7 +92,7 @@ and allowance for delivery. Fragmentation and headers can exhaust a budget
 even when the body fits. Charges are released before terminal delivery.
 Retained responses, parser allocations, application snapshots, libcurl, TLS,
 socket buffers and process RSS lie outside this accounting. See the upstream
-[receive budget specification](https://github.com/LimiNode/kurlyk/blob/v1.2.0/docs/http-receive-memory.md)
+[receive budget specification](https://github.com/LimiNode/kurlyk/blob/v1.2.1/docs/http-receive-memory.md)
 and [fragmentation follow-up](https://github.com/LimiNode/kurlyk/issues/63).
 
 ## Retry, publication and verification

@@ -38,6 +38,36 @@ artifacts. A host-provided target must expose Kurlyk v1.2.0 or a compatible
 later version. Configure timeouts, retries and rate limits on the client.
 The refresh constructor sets its own body limit and can set a receive budget.
 
+### Installed HTTP client
+
+Choose one Kurlyk target before loading the service. When the application
+also needs WebSocket, find the full package first. Both 1.2.0 and 1.2.1
+support this configuration.
+
+```cmake
+find_package(kurlyk 1.2.1 EXACT CONFIG REQUIRED)
+find_package(rateweaver 0.2.0 EXACT CONFIG REQUIRED COMPONENTS service)
+target_link_libraries(my_application PRIVATE rateweaver::service)
+target_compile_definitions(my_application PRIVATE KURLYK_AUTO_INIT=0)
+rateweaver_copy_runtime_dlls(my_application)
+```
+
+For HTTP only, replace the first line with
+`find_package(RateWeaverKurlykHttp 1.2.1 EXACT CONFIG REQUIRED)`. That
+target already disables auto-init, WebSocket, authentication and OAuth.
+Apply the same Kurlyk settings to every translation unit in the process.
+With either selection the host calls `kurlyk::init` and `kurlyk::deinit`.
+
+Install to a **clean prefix** when upgrading a previous bundled HTTP SDK.
+Old releases left `include/kurlyk.hpp` and `include/kurlyk/` at the common
+root. Those files may also belong to a full Kurlyk installation, so the
+installer leaves them in place. Configure consumers in a fresh build tree
+and remove the old prefix from the search path. The current HTTP package
+uses its own directory. A full client keeps its generated WebSocket bridge.
+To install the application-facing component alone, use
+`cmake --install build --component RateWeaver --prefix /path/to/sdk` and
+provide Time Shield and all selected optional dependencies separately.
+
 ### Shared curl deployment and TLS trust
 
 The MinGW binary fallback uses `libcurl-x64.dll` and its matching import
@@ -65,7 +95,7 @@ HTTP shim and prebuilt curl. Separate relocated prefixes work through
 `CMAKE_PREFIX_PATH`, without build-machine DLL paths in the installed package.
 
 The prebuilt backend is LibreSSL. Direct curl probes used native Windows
-ROOT/CA trust stores successfully. On Windows, Kurlyk v1.2.0 sets `CURLOPT_CAINFO`
+ROOT/CA trust stores successfully. On Windows, Kurlyk v1.2.1 sets `CURLOPT_CAINFO`
 to the client's configured CA file or to adjacent `curl-ca-bundle.crt` when the
 setting is empty. The pinned package omits that bundle. For kurlyk HTTPS,
 configure a trusted bundle with `HttpClient::set_ca_file()` or deploy

@@ -107,16 +107,21 @@ if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_BUILD_PROVIDERS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(rateweaver_service_tests service_tests.cpp)
     target_link_libraries(rateweaver_service_tests PRIVATE rateweaver::service rateweaver::providers)
-    target_compile_definitions(rateweaver_service_tests PRIVATE KURLYK_AUTO_INIT=0)
+    set(RATEWEAVER_TEST_PUBLICATIONS 10 CACHE STRING "Sequential updates per service mode (1..2000)")
+    if(NOT RATEWEAVER_TEST_PUBLICATIONS MATCHES "^[1-9][0-9]*$" OR RATEWEAVER_TEST_PUBLICATIONS GREATER 2000)
+        message(FATAL_ERROR "RATEWEAVER_TEST_PUBLICATIONS must be an integer from 1 to 2000")
+    endif()
+    target_compile_definitions(rateweaver_service_tests PRIVATE KURLYK_AUTO_INIT=0
+        RATEWEAVER_TEST_PUBLICATIONS=${RATEWEAVER_TEST_PUBLICATIONS})
     set_target_properties(rateweaver_service_tests PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
     add_test(NAME rateweaver_service_manual COMMAND Python3::Interpreter
         "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
-        --exe $<TARGET_FILE:rateweaver_service_tests> --timeout 60 --manual)
+        --exe $<TARGET_FILE:rateweaver_service_tests> --timeout 270 --manual)
     add_test(NAME rateweaver_service_background COMMAND Python3::Interpreter
         "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
-        --exe $<TARGET_FILE:rateweaver_service_tests> --timeout 60)
-    set_tests_properties(rateweaver_service_manual rateweaver_service_background PROPERTIES TIMEOUT 70)
+        --exe $<TARGET_FILE:rateweaver_service_tests> --timeout 270)
+    set_tests_properties(rateweaver_service_manual rateweaver_service_background PROPERTIES TIMEOUT 280)
     foreach(mode manual background)
         if(TARGET rateweaver_service_${mode})
             add_test(NAME rateweaver_service_${mode}_example COMMAND Python3::Interpreter
@@ -189,6 +194,19 @@ foreach(component IN LISTS header_components)
         add_dependencies(rateweaver_public_headers ${target})
     endif()
 endforeach()
+
+if(RATEWEAVER_INSTALL AND TARGET rateweaver_kurlyk_http_dependency)
+    set(RATEWEAVER_TEST_KURLYK_120_SOURCE_DIR "" CACHE PATH
+        "Optional clean Kurlyk 1.2.0 checkout with its Asio and WebSocket gitlinks")
+    add_test(NAME rateweaver_installed_clients COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/installed_clients.py"
+        --build "${PROJECT_BINARY_DIR}" --config "${rateweaver_test_config}"
+        --generator "${CMAKE_GENERATOR}" --platform=${CMAKE_GENERATOR_PLATFORM}
+        --ssl=${test_openssl_root} --compiler=${CMAKE_CXX_COMPILER}
+        --legacy=${RATEWEAVER_TEST_KURLYK_120_SOURCE_DIR}
+        "--prefixes=${CMAKE_PREFIX_PATH}")
+    set_tests_properties(rateweaver_installed_clients PROPERTIES TIMEOUT 1500)
+endif()
 
 if(RATEWEAVER_INSTALL)
     add_test(NAME rateweaver_installed_consumer

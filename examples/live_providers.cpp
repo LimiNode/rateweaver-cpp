@@ -3,6 +3,8 @@
 #include <rateweaver/providers/ecb.hpp>
 #include <rateweaver/runtime.hpp>
 
+#include <curl/curl.h>
+
 #include <algorithm>
 #include <chrono>
 #include <exception>
@@ -66,7 +68,7 @@ int run(const std::string& ca_file) {
         client.set_connect_timeout(5);
         client.set_retry_attempts(2, 250);
         client.set_rate_limit(2, 1000);
-        client.set_user_agent("rateweaver-live-smoke/0.1");
+        client.set_user_agent("rateweaver-live-smoke/0.2");
         if (!ca_file.empty()) client.set_ca_file(ca_file);
         rateweaver::RefreshOptions options;
         options.min_interval_ms = 0;
@@ -114,6 +116,9 @@ int run(const std::string& ca_file) {
                   << " effective_timestamp=" << quote.effective_at.value_or(0)
                   << " retrieval_timestamp=" << quote.retrieved_at.value_or(0) << '\n';
         auto valuation_time = rateweaver::current_time_ms();
+        std::cout << "  USD/USDT at " << valuation_time << " ms UTC" << '\n';
+        if (!convert(book, "USD", "USDT", valuation_time))
+            std::cout << "  USD/USDT unavailable from " << provider.source_id << '\n';
         if (quote.effective_at && *quote.effective_at > valuation_time) {
             rateweaver::QuoteGraph graph(snapshot);
             rateweaver::RouterOptions options;
@@ -135,6 +140,8 @@ int run(const std::string& ca_file) {
 
 int main(int argc, char** argv) {
     kurlyk::init(true);
+    std::cout << "runtime=" << curl_version() << "\nCA="
+              << (argc > 1 && *argv[1] ? argv[1] : "Kurlyk default") << '\n';
     int result = 1;
     try { result = run(argc > 1 ? argv[1] : ""); }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; }

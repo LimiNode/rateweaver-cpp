@@ -72,8 +72,9 @@ if(RATEWEAVER_ENABLE_KURLYK)
     add_library(rateweaver_kurlyk INTERFACE)
     add_library(rateweaver::kurlyk ALIAS rateweaver_kurlyk)
     set_target_properties(rateweaver_kurlyk PROPERTIES EXPORT_NAME kurlyk)
+    # In a shared prefix the selected client must precede the common include root.
     target_link_libraries(rateweaver_kurlyk INTERFACE
-        rateweaver::rateweaver rateweaver_deps::kurlyk)
+        rateweaver_deps::kurlyk rateweaver::rateweaver)
 
     add_library(rateweaver_service INTERFACE)
     add_library(rateweaver::service ALIAS rateweaver_service)

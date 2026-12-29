@@ -1,10 +1,41 @@
 # RateWeaver validation
 
+## Kurlyk 1.2.1 and the installed SDK (2026-12-29)
+
+On `feff7e8` with both clients at 1.2.0, CMake selected `kurlyk::kurlyk`,
+but GCC found the HTTP bundle's raw WebSocket bridge first and failed
+to include `client_ws.hpp`. The [installed-client test](../tests/installed_clients.py)
+builds a two-translation-unit application linking only `rateweaver::service`.
+It reads the compiler's dependencies for both units, checks feature macros,
+performs local HTTP and (with a full client) WebSocket echo, then checks
+a separate HTTP request after service shutdown. It exercises separate,
+relocated prefixes and both orders of installation into a clean shared prefix.
+
+Run the [native build](dependencies.md#bundled-standalone) with
+`-DRATEWEAVER_TEST_PUBLICATIONS=2000` for the long sequence check.
+Set `RATEWEAVER_TEST_KURLYK_120_SOURCE_DIR` to an independent checkout of
+`509a5fc25139d98e19ccfc8024dfaa8e6cfdcf3d` with its Asio and
+Simple-WebSocket-Server submodules to repeat the oldest full-client test.
+The Linux Release job sets both options. CTest only uses local fixtures.
+
+```sh
+ctest --test-dir build -C Release -V -R '^rateweaver_(installed_clients|service_manual|service_background)$'
+```
+
+The service suite checks matched source events and consecutive graph revisions
+in all four processing combinations. A validated 304, invalid JSON, an oversized
+body and a truncated transfer preserve the snapshot and observation times.
+Two external stop callers wait for an active handler. The core suite prices
+a mixed USD, RUB and USDT batch at the inclusive age limit and one millisecond
+later on the same graph. It covers negative and zero amounts, unknown currency,
+future applicability and withdrawal of the USDT quote.
+
 ## v0.2.0 candidate qualification (2026-12-20)
 
-The [draft PR](https://github.com/LimiNode/rateweaver-cpp/pull/4) starts
-from v0.1.1 at `f7dd25d50ca5ba3577558146873b2bc495aa3622`. All dependency
-gitlinks are unchanged. The initial candidate `25021ee` ran both named
+The [draft PR](https://github.com/LimiNode/rateweaver-cpp/pull/4) started
+from v0.1.1 at `f7dd25d50ca5ba3577558146873b2bc495aa3622`. The results
+in this section use the original gitlinks at `feff7e8`, including Kurlyk 1.2.0.
+The initial candidate `25021ee` ran both named
 service tests through manual processing. Its successful results did not
 exercise service worker behavior in those tests. The revised suite selects
 the **Kurlyk** mode explicitly and exercises both **RateService** modes in

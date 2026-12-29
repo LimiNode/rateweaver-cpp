@@ -28,6 +28,7 @@ class FeedServer(http.server.ThreadingHTTPServer):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
 
     def handle(self):
         try:
@@ -108,6 +109,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.respond(304)
                 else:
                     self.respond(200, CDN, {"ETag": '"stable-v1"'})
+                return
+            if path == "/service-preserve":
+                if count == 1:
+                    self.respond(200, CDN, {"ETag": '"keep"'})
+                elif count == 2:
+                    self.respond(304 if self.headers.get("If-None-Match") == '"keep"' else 400)
+                elif count == 3:
+                    self.respond(200, b"{")
+                elif count == 4:
+                    self.respond(200, CDN + b" " * 2048)
+                else:
+                    # An incomplete response after headers avoids reliance on an idle port.
+                    self.send_response(200)
+                    self.send_header("Content-Length", "100")
+                    self.end_headers()
+                    self.close_connection = True
                 return
             if path == "/service-flaky":
                 if count == 1:

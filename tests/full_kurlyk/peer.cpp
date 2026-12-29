@@ -2,17 +2,18 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <stdexcept>
+#include <string>
 #include <thread>
 
-#if !KURLYK_HTTP_SUPPORT || !KURLYK_WEBSOCKET_SUPPORT || !KURLYK_AUTH_SUPPORT || !KURLYK_OAUTH_SUPPORT || KURLYK_AUTO_INIT
-#error Full host features must match in every translation unit
-#endif
+#include "features.hpp"
 
 const void* peer_runtime() {
     return &kurlyk::core::NetworkWorker::get_instance();
 }
 
+#ifndef EXPECT_HTTP_ONLY
 void peer_websocket(const std::string& base) {
     using namespace std::chrono_literals;
     std::atomic<bool> echoed{false}, failed{false}, closed{false};
@@ -42,3 +43,4 @@ void peer_websocket(const std::string& base) {
     if (!echoed.load() || failed.load() || !closed.load())
         throw std::runtime_error("full host WebSocket echo/close lifecycle failed");
 }
+#endif

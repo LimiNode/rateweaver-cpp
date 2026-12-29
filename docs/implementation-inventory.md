@@ -44,7 +44,7 @@ LastKnown relaxes only age and preserves all other exclusions and provenance.
 | Low-level refresh | Native async start/poll, persistent dedicated client, monotonic cadence, ETag, final-callback publication fence | Caller configures the client and drives polling. Refresh registers cancellation by ID. |
 | [RateService](integration.md#rateservice-facade) | Per-provider clients, independent refresh intervals, manual or worker processing, immutable graph publication and callbacks | Optional service target. The application owns the global Kurlyk runtime. Stop is terminal. |
 | Dependency delivery | Pinned submodules, explicit bundled/existing modes, installed dependency discovery | Embedded hosts own compatible shared targets; no second runtime or hidden version substitution. |
-| Kurlyk v1.2.0 | Native request IDs, nonblocking cancellation, decoded body limit, per-attempt and shared receive budgets | The host owns shared policy. Staging charges exclude retained application data. See [contract](kurlyk-limitations.md). |
+| Kurlyk v1.2.1 | Native request IDs, nonblocking cancellation, decoded body limit, per-attempt and shared receive budgets | The host owns shared policy. Staging charges exclude retained application data. See [contract](kurlyk-limitations.md). |
 
 The [architecture review](architecture-review.md) covers router ownership,
 public headers, component dependencies and the migration from v0.1.0.

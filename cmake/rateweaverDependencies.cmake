@@ -86,14 +86,21 @@ endfunction()
 function(rateweaver_add_bundled_http)
     rateweaver_require_submodule(external/kurlyk)
     rateweaver_resolve_curl()
-    # Upstream's full CMake target unconditionally configures WebSocket deps.
-    # This separately named package owns only its HTTP feature configuration.
+    # An installed full Kurlyk rewrites its WebSocket include bridge. Keep
+    # the source headers visible only through the HTTP-only target.
+    set(http_include "${CMAKE_INSTALL_INCLUDEDIR}/rateweaver-kurlyk-http")
+    file(STRINGS "${PROJECT_SOURCE_DIR}/external/kurlyk/CMakeLists.txt"
+        version_line REGEX "^project\\(kurlyk VERSION [0-9.]+ ")
+    if(NOT version_line MATCHES "VERSION ([0-9]+[.][0-9]+[.][0-9]+) ")
+        message(FATAL_ERROR "Cannot determine the bundled Kurlyk project version")
+    endif()
+    set(http_version "${CMAKE_MATCH_1}")
     add_library(rateweaver_kurlyk_http_dependency INTERFACE)
     add_library(RateWeaverKurlykHttp::client ALIAS rateweaver_kurlyk_http_dependency)
     set_target_properties(rateweaver_kurlyk_http_dependency PROPERTIES EXPORT_NAME client)
     target_include_directories(rateweaver_kurlyk_http_dependency INTERFACE
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/external/kurlyk/include>
-        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+        $<INSTALL_INTERFACE:${http_include}>)
     target_link_libraries(rateweaver_kurlyk_http_dependency INTERFACE CURL::libcurl Threads::Threads)
     target_compile_definitions(rateweaver_kurlyk_http_dependency INTERFACE
         KURLYK_HTTP_SUPPORT=1 KURLYK_WEBSOCKET_SUPPORT=0 KURLYK_AUTH_SUPPORT=0
@@ -106,14 +113,14 @@ function(rateweaver_add_bundled_http)
         install(EXPORT RateWeaverKurlykHttpTargets NAMESPACE RateWeaverKurlykHttp::
             DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/RateWeaverKurlykHttp" COMPONENT RateWeaverDependencies)
         install(DIRECTORY "${PROJECT_SOURCE_DIR}/external/kurlyk/include/"
-            DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" COMPONENT RateWeaverDependencies)
+            DESTINATION "${http_include}" COMPONENT RateWeaverDependencies)
         install(FILES "${PROJECT_SOURCE_DIR}/external/kurlyk/LICENSE"
             DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/RateWeaverKurlykHttp" COMPONENT RateWeaverDependencies)
         configure_package_config_file("${PROJECT_SOURCE_DIR}/cmake/RateWeaverKurlykHttpConfig.cmake.in"
             "${PROJECT_BINARY_DIR}/RateWeaverKurlykHttpConfig.cmake"
             INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/RateWeaverKurlykHttp")
         write_basic_package_version_file("${PROJECT_BINARY_DIR}/RateWeaverKurlykHttpConfigVersion.cmake"
-            VERSION 1.2.0 COMPATIBILITY SameMajorVersion ARCH_INDEPENDENT)
+            VERSION "${http_version}" COMPATIBILITY SameMajorVersion ARCH_INDEPENDENT)
         install(FILES "${PROJECT_BINARY_DIR}/RateWeaverKurlykHttpConfig.cmake"
             "${PROJECT_BINARY_DIR}/RateWeaverKurlykHttpConfigVersion.cmake"
             DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/RateWeaverKurlykHttp" COMPONENT RateWeaverDependencies)

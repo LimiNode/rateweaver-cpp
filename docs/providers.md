@@ -77,7 +77,7 @@ thread. See [events and snapshots](integration.md#events-and-snapshots).
 
 ## Persistent client and host polling
 
-The [bundled HTTP target](dependencies.md) uses Kurlyk v1.2.0 with explicit
+The [bundled HTTP target](dependencies.md) uses Kurlyk v1.2.1 with explicit
 runtime startup. Applications with a full Kurlyk client can reuse their
 existing target, including WebSocket, authentication and TLS settings. Use
 one set of feature and startup macros across translation units.

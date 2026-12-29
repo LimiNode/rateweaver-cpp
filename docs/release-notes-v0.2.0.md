@@ -24,8 +24,13 @@ native limit and independent [refresh settings](providers.md#rateservice-configu
 
 ## Compatibility
 
-The C++17 core, parsers, `KurlykRefresh` API and all dependency revisions
-are unchanged from v0.1.1. Core remains independent of HTTP, JSON and XML.
+The C++17 core, parsers and `KurlykRefresh` API are unchanged from v0.1.1.
+Only the Kurlyk pin advances to 1.2.1. Full external 1.2.0 remains supported.
+The bundled HTTP headers have their own include root so they cannot replace
+the full client's generated WebSocket bridge. Upgrade an older bundled SDK
+in a [clean prefix](integration.md#installed-http-client).
+
+Core remains independent of HTTP, JSON and XML.
 The service imports the HTTP component and can use custom parsers without
 JSON or XML. The application owns the global Kurlyk runtime. Initialize it
 before provider registration and destroy the service before global shutdown.

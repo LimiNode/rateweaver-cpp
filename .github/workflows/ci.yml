@@ -46,8 +46,20 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libssl-dev python3
       - name: Initialize full kurlyk test dependencies
         run: git -C external/kurlyk submodule update --init --depth 1 -- external/asio external/Simple-WebSocket-Server
+      - name: Check out the oldest supported full client
+        if: runner.os == 'Linux' && matrix.configuration == 'Release'
+        uses: actions/checkout@v4
+        with:
+          repository: LimiNode/kurlyk
+          ref: 509a5fc25139d98e19ccfc8024dfaa8e6cfdcf3d
+          path: tmp/agent-work/kurlyk-120
+      - name: Enable the 1.2.0 consumer and long sequence test
+        if: runner.os == 'Linux' && matrix.configuration == 'Release'
+        run: |
+          git -C tmp/agent-work/kurlyk-120 submodule update --init --depth 1 -- external/asio external/Simple-WebSocket-Server
+          echo "QUALIFICATION=-DRATEWEAVER_TEST_KURLYK_120_SOURCE_DIR=$PWD/tmp/agent-work/kurlyk-120 -DRATEWEAVER_TEST_PUBLICATIONS=2000" >> "$GITHUB_ENV"
       - name: Configure pinned dependencies and native HTTP
-        run: cmake -S . -B tmp/agent-work/ci -G "${{ matrix.generator }}" -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} -DRATEWEAVER_DEPENDENCY_MODE=BUNDLED -DRATEWEAVER_CURL_MODE=SOURCE -DRATEWEAVER_BUILD_EXAMPLES=ON -DRATEWEAVER_BUILD_PROVIDERS=ON -DRATEWEAVER_ENABLE_ECB=ON -DRATEWEAVER_ENABLE_KURLYK=ON
+        run: cmake -S . -B tmp/agent-work/ci ${{ env.QUALIFICATION }} -G "${{ matrix.generator }}" -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} -DRATEWEAVER_DEPENDENCY_MODE=BUNDLED -DRATEWEAVER_CURL_MODE=SOURCE -DRATEWEAVER_BUILD_EXAMPLES=ON -DRATEWEAVER_BUILD_PROVIDERS=ON -DRATEWEAVER_ENABLE_ECB=ON -DRATEWEAVER_ENABLE_KURLYK=ON
       - name: Build public headers, tests and examples
         run: cmake --build tmp/agent-work/ci --config ${{ matrix.configuration }} --parallel 2
       - name: Test native HTTP and independent consumers

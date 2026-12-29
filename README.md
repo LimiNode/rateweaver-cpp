@@ -83,6 +83,11 @@ For `add_subdirectory`, configure the shared dependencies before adding
 RateWeaver. Compatible host targets always take precedence. See the
 [integration guide](docs/integration.md) and [dependency registry](docs/dependencies.md).
 
+The optional HTTP package ships Kurlyk 1.2.1. A host using WebSocket can
+load full Kurlyk 1.2.0 or 1.2.1 before requesting the service component.
+Use a clean install prefix when upgrading an older bundled HTTP installation.
+See [how to select one client](docs/integration.md#installed-http-client).
+
 ## Components and headers
 
 | Use | Header | CMake target | Enable |
@@ -195,7 +200,7 @@ new service to restart. See the [API and lifecycle](docs/integration.md#rateserv
 ## Low-level HTTP refresh
 
 The [persistent-client example](examples/provider_refresh.cpp) uses one
-host-owned Kurlyk v1.2.0 client. Configure its sequential rate limit before
+host-owned Kurlyk v1.2.1 client. Configure its sequential rate limit before
 constructing `KurlykRefresh`. Call `start()` and poll from the host event
 loop. Only `Updated` replaces a source. `NotModified` preserves the revision
 and all timestamps. `cancel()` prevents publication and requests nonblocking

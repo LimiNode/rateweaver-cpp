@@ -1,7 +1,7 @@
-#include <rateweaver/runtime/kurlyk_refresh.hpp>
 #include <rateweaver/service.hpp>
 
 #include <chrono>
+#include <future>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
@@ -10,9 +10,7 @@
 #include <thread>
 #include <utility>
 
-#if !KURLYK_HTTP_SUPPORT || !KURLYK_WEBSOCKET_SUPPORT || !KURLYK_AUTH_SUPPORT || !KURLYK_OAUTH_SUPPORT || KURLYK_AUTO_INIT
-#error Full host features must survive RateWeaver integration
-#endif
+#include "features.hpp"
 
 const void* peer_runtime();
 void peer_websocket(const std::string& base);
@@ -29,6 +27,8 @@ int main(int argc, char** argv) {
             kurlyk::HttpClient client;
             client.set_direct_connection(true);
             client.set_timeout(3);
+            client.set_max_in_flight(0);
+            client.set_rate_limit(0, 1000, kurlyk::RateLimitType::RL_GENERAL, true);
             client.set_retry_attempts(1, 0);
             Provider provider{"host", std::string(argv[1]) + "/cdn", [](std::string_view body, ts_ms_t at) {
                 if (body.find("2024-01-02") == std::string_view::npos)
@@ -47,8 +47,9 @@ int main(int argc, char** argv) {
             KurlykRefresh refresh(book, client, std::move(provider), {0, 4096, false},
                                   [] { return 1704196800000LL; });
             if (refresh.start() != RefreshStatus::Started) throw std::runtime_error("host HTTP admission failed");
-            // HTTP and WebSocket both use the same host-owned, active runtime.
+#ifndef EXPECT_HTTP_ONLY
             peer_websocket(argv[1]);
+#endif
             const auto deadline = std::chrono::steady_clock::now() + 5s;
             std::optional<RefreshResult> result;
             while (!(result = refresh.poll()) && std::chrono::steady_clock::now() < deadline)
@@ -62,9 +63,17 @@ int main(int argc, char** argv) {
             if (service.get_rate("USD", "EUR") != 0.8)
                 throw std::runtime_error("full host service conversion failed");
             service.stop();
+            service.stop();
+            // The one host-owned runtime must still serve other clients.
+            auto after_stop = client.get("", {}, {});
+            if (after_stop.wait_for(5s) != std::future_status::ready)
+                throw std::runtime_error("host client stalled after service stop");
+            const auto response = after_stop.get();
+            if (!response || response->status_code != 200 || response->error_code)
+                throw std::runtime_error("host HTTP failed after service stop");
         }
         kurlyk::deinit();
-        std::cout << "full upstream kurlyk: C++17, two translation units, one runtime, HTTP and WebSocket lifecycle passed\n";
+        std::cout << "C++17, two translation units, shared Kurlyk lifetime passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

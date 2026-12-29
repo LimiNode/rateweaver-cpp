@@ -15,6 +15,10 @@
 #include <utility>
 #include <vector>
 
+#ifndef RATEWEAVER_TEST_PUBLICATIONS
+#define RATEWEAVER_TEST_PUBLICATIONS 10
+#endif
+
 namespace {
 using namespace rateweaver;
 using namespace std::chrono_literals;
@@ -168,6 +172,35 @@ void manual_refresh(Host& host) {
     service.stop();
     CHECK(!service.start() && !service.process());
     CHECK(service.is_ready() && service.snapshot() == retained);
+}
+
+void preserve_observations(Host& host) {
+    RateService service(settings());
+    auto config = direct(0);
+    config.refresh.max_body_bytes = 1024;
+    service.add_provider(host.feed("/service-preserve"), config);
+    std::vector<RefreshStatus> results;
+    int publications = 0;
+    service.set_on_provider_result([&](const auto& event) { results.push_back(event.result.status); });
+    service.set_on_updated([&](const auto&) { ++publications; });
+    host.until("initial graph", [&] { return service.process() && service.is_ready(); });
+    const auto graph = service.snapshot();
+    CHECK(graph->revision() == 1 && results == std::vector<RefreshStatus>{RefreshStatus::Updated});
+    const auto first = service.convert(1, "USD", "EUR");
+    CHECK(first && first.route.size() == 1 && !first.route[0].contributors.empty());
+    const auto& original = first.route[0].contributors.front().quote;
+    for (auto expected : {RefreshStatus::NotModified, RefreshStatus::ParseError,
+                          RefreshStatus::ResponseTooLarge, RefreshStatus::NetworkError}) {
+        const auto next = results.size() + 1;
+        host.until("non-publishing response", [&] { return service.process() && results.size() >= next; });
+        CHECK(results.back() == expected && results.size() == next);
+        CHECK(service.snapshot() == graph && publications == 1);
+        const auto kept = service.convert(1, "USD", "EUR");
+        CHECK(kept && kept.amount == 0.8);
+        const auto& quote = kept.route[0].contributors.front().quote;
+        CHECK(quote.retrieved_at == original.retrieved_at && quote.effective_at == original.effective_at);
+    }
+    service.stop();
 }
 
 void independent_providers(Host& host) {
@@ -362,9 +395,18 @@ void callback_stop(Host& host, bool background) {
         return exited.load();
     });
     started.get_future().wait();
+    std::promise<void> another_started;
+    auto concurrent = std::async(std::launch::async, [&] {
+        another_started.set_value();
+        service.stop();
+        return exited.load();
+    });
+    another_started.get_future().wait();
     const auto waiting = outside.wait_for(100ms);
+    const auto also_waiting = concurrent.wait_for(0ms);
     release.set_value();
-    CHECK(waiting == std::future_status::timeout && outside.get());
+    CHECK(waiting == std::future_status::timeout && also_waiting == std::future_status::timeout);
+    CHECK(outside.get() && concurrent.get());
     if (manual.valid()) manual.get();
     service.stop();
     CHECK(exited && late == 0 && service.snapshot()->revision() == 1);
@@ -398,6 +440,50 @@ void retry_and_parser_stop(Host& host) {
     CHECK(!parsing.is_ready() && !parsing.process());
 }
 
+void sequence(Host& host, bool background, int target) {
+    auto options = settings();
+    options.process_interval = 1ms;
+    std::atomic<int> updates{0};
+    std::atomic<bool> failed{false};
+    int results = 0;
+    RateService service(options);
+    auto config = direct(0);
+    config.configure_client = [](auto& client) {
+        client.set_direct_connection(true);
+        client.set_max_in_flight(1); // Must be replaced by sequential admission.
+    };
+    service.add_provider(host.feed("/cdn"), config);
+    service.set_on_provider_result([&](const ProviderResultEvent& event) {
+        ++results;
+        if (event.result.status != RefreshStatus::Updated || event.result.attempts != 1) {
+            failed = true;
+            service.stop();
+        }
+    });
+    service.set_on_updated([&](const RatesUpdatedEvent& event) {
+        const int expected = updates.load() + 1;
+        if (!event.graph || event.graph != service.snapshot() || results != expected ||
+            event.revision != static_cast<std::uint64_t>(expected) ||
+            event.revision != event.graph->revision() || service.get_rate("USD", "EUR") != 0.8)
+            failed = true;
+        if (++updates == target || failed) service.stop();
+    });
+    if (background) CHECK(service.start());
+    const auto deadline = Clock::now() + 120s;
+    while (updates < target && !failed && Clock::now() < deadline) {
+        if (host.manual) kurlyk::process();
+        if (!background) service.process();
+        std::this_thread::sleep_for(100us);
+    }
+    service.stop();
+    const auto graph = service.snapshot();
+    std::cout << "Kurlyk worker=" << !host.manual << " service worker=" << background
+              << " provider results=" << results << " updates=" << updates
+              << " final revision=" << (graph ? graph->revision() : 0) << '\n';
+    CHECK(!failed && results == target && updates == target && graph &&
+          graph->revision() == static_cast<std::uint64_t>(target));
+}
+
 void pending_destruction(Host& host, bool background) {
     const std::string name = background ? "worker-destroy" : "manual-destroy";
     std::atomic<int> results{0};
@@ -426,11 +512,13 @@ int main(int argc, char** argv) {
         Host host(argv[1], manual);
         registration(host);
         manual_refresh(host);
+        preserve_observations(host);
         independent_providers(host);
         if (manual) batched_publication(host);
         background_snapshots(host);
         retry_and_parser_stop(host);
         for (const bool background : {false, true}) {
+            sequence(host, background, RATEWEAVER_TEST_PUBLICATIONS);
             callback_stop(host, background);
             pending_destruction(host, background);
         }
