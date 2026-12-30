@@ -28,6 +28,8 @@ The C++17 core, provider and `KurlykRefresh` APIs are unchanged from v0.1.1.
 The bundled parsers now reject [malformed response bodies](providers.md#accepted-data-publication-and-freshness)
 that previously allowed a prefix to publish rates. This includes raw NUL
 bytes in JSON, zero code units in XML and truncated UTF-16 or UTF-32 units.
+ECB also rejects invalid numeric character references before expansion.
+The service retains the previous graph and ETag even with `accept_partial` enabled.
 Only the Kurlyk pin advances to 1.2.1. Full external 1.2.0 remains supported.
 The bundled HTTP headers have their own include root so they cannot replace
 the full client's generated WebSocket bridge. Upgrade an older bundled SDK

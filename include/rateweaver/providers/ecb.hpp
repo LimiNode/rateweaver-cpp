@@ -7,6 +7,7 @@
 
 #include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <set>
 #include <string>
@@ -61,6 +62,53 @@ inline bool complete_xml_units(std::string_view body, pugi::xml_encoding encodin
     return true;
 }
 
+// Check references before expansion. A decoded U+0000 would truncate the
+// C strings exposed by pugixml, hiding the rest of a rate, date or currency.
+inline bool valid_xml_char_refs(std::string_view text) noexcept {
+    for (auto pos = text.find("&#"); pos != std::string_view::npos; pos = text.find("&#")) {
+        text.remove_prefix(pos + 2);
+        const bool hex = !text.empty() && text.front() == 'x';
+        if (hex) text.remove_prefix(1);
+        std::uint32_t value = 0;
+        const auto end = text.data() + text.size();
+        const auto parsed = std::from_chars(text.data(), end, value, hex ? 16 : 10);
+        if (parsed.ec != std::errc{} || parsed.ptr == end || *parsed.ptr != ';') return false;
+        // XML 1.0, sections 2.2 (Char) and 4.1 (Legal Character).
+        if (!(value == 9 || value == 10 || value == 13 ||
+              (value >= 0x20 && value <= 0xd7ff) || (value >= 0xe000 && value <= 0xfffd) ||
+              (value >= 0x10000 && value <= 0x10ffff))) return false;
+        text.remove_prefix(static_cast<std::size_t>(parsed.ptr - text.data()) + 1);
+    }
+    return true;
+}
+
+inline bool may_have_xml_char_refs(std::string_view body) noexcept {
+    const auto amp = body.find('&');
+    if (amp == std::string_view::npos) return false;
+    // UTF-16 and UTF-32 separate '&' and '#' with zero bytes in either byte order.
+    return body.find("&#", amp) != std::string_view::npos ||
+        (body.find('\0', amp) != std::string_view::npos && body.find('#', amp) != std::string_view::npos);
+}
+
+inline bool load_ecb_xml(pugi::xml_document& document, std::string_view body) {
+    // Let pugixml handle code unit widths and distinguish text from CDATA.
+    const bool check_refs = may_have_xml_char_refs(body);
+    const auto flags = check_refs ? pugi::parse_default & ~pugi::parse_escapes : pugi::parse_default;
+    const auto parsed = document.load_buffer(body.data(), body.size(), flags);
+    if (!parsed || !complete_xml_units(body, parsed.encoding)) return false;
+    if (!check_refs) return true;
+
+    const auto invalid = document.find_node([](pugi::xml_node node) {
+        if (node.type() == pugi::node_pcdata) return !valid_xml_char_refs(node.value());
+        for (const auto& attr : node.attributes()) {
+            if (!valid_xml_char_refs(attr.value())) return true;
+        }
+        return false;
+    });
+    if (invalid) return false;
+    return document.load_buffer(body.data(), body.size(), pugi::parse_default, parsed.encoding);
+}
+
 } // namespace provider_detail
 
 /// \brief Parses the official daily ECB XML feed without requiring JSON or HTTP.
@@ -70,8 +118,7 @@ inline Provider ecb_provider() {
         [source](std::string_view body, ts_ms_t retrieved) {
             ParseResult result;
             pugi::xml_document document;
-            const auto parsed = document.load_buffer(body.data(), body.size());
-            if (!parsed || !provider_detail::complete_xml_units(body, parsed.encoding)) {
+            if (!provider_detail::load_ecb_xml(document, body)) {
                 result.diagnostic = "Malformed ECB XML";
                 return result;
             }

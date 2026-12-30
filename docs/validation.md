@@ -1,5 +1,25 @@
 # RateWeaver validation
 
+## ECB character references
+
+The [provider tests](../tests/provider_tests.cpp) check XML 1.0 character
+ranges, numeric overflow, text and attributes, comments, CDATA and escaped
+text. Valid and invalid numeric references are exercised in UTF-8, UTF-16
+and UTF-32, including both byte orders for the wide encodings.
+
+With `RATEWEAVER_ENABLE_ECB` and `RATEWEAVER_ENABLE_KURLYK` enabled, the
+[ECB service test](../tests/ecb_service_tests.cpp) runs without a JSON
+dependency. The loopback server tests decimal and hexadecimal references
+to U+0000 with both settings of `accept_partial`. The service must reject
+the second HTTP 200 as `ParseError` / `Malformed`. That response and the
+following 304 preserve the same snapshot at EUR/USD 1.25, revision 1.
+The next valid response publishes 1.28 at revision 2. Requests 2 through 4
+carry the original ETag, and request 5 carries the new one.
+
+```sh
+ctest --test-dir build -C Release -V -R '^rateweaver_(provider_tests|ecb_service)$'
+```
+
 ## Kurlyk 1.2.1 and the installed SDK (2026-12-29)
 
 On `feff7e8` with both clients at 1.2.0, CMake selected `kurlyk::kurlyk`,

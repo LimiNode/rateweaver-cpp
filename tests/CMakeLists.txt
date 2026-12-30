@@ -103,6 +103,17 @@ if(RATEWEAVER_ENABLE_ECB)
     target_compile_definitions(rateweaver_provider_tests PRIVATE RATEWEAVER_TEST_ECB=1)
 endif()
 
+if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_ENABLE_ECB)
+    add_executable(rateweaver_ecb_service_tests ecb_service_tests.cpp)
+    target_link_libraries(rateweaver_ecb_service_tests PRIVATE rateweaver::service rateweaver::ecb)
+    target_compile_definitions(rateweaver_ecb_service_tests PRIVATE KURLYK_AUTO_INIT=0)
+    set_target_properties(rateweaver_ecb_service_tests PROPERTIES
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+    add_test(NAME rateweaver_ecb_service COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py" --exe $<TARGET_FILE:rateweaver_ecb_service_tests>)
+    set_tests_properties(rateweaver_ecb_service PROPERTIES TIMEOUT 100)
+endif()
+
 if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_BUILD_PROVIDERS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(rateweaver_service_tests service_tests.cpp)
@@ -260,7 +271,7 @@ file(WRITE "${PROJECT_BINARY_DIR}/dependency-test-config.cmake"
     "set(DEPENDENCY_PREFIX_PATH [==[${CMAKE_PREFIX_PATH}]==])\n")
 
 if(RATEWEAVER_IS_TOP_LEVEL AND RATEWEAVER_ENABLE_KURLYK)
-    foreach(executable rateweaver_kurlyk_http_tests rateweaver_service_tests
+    foreach(executable rateweaver_kurlyk_http_tests rateweaver_service_tests rateweaver_ecb_service_tests
             rateweaver_curl_runtime_tests rateweaver_native_https_tests)
         if(TARGET ${executable})
             rateweaver_copy_runtime_dlls(${executable})

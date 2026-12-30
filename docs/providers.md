@@ -202,6 +202,12 @@ CDN and CBR reject a raw NUL anywhere in the JSON body, including after a
 complete object. The JSON escape `\u0000` is valid in unused string metadata.
 ECB rejects a zero code unit and an incomplete final unit in the detected
 XML encoding. Individual zero bytes in UTF-16 and UTF-32 are expected.
+Before expansion, ECB checks decimal and hexadecimal character references
+in element text and attribute values against the [XML 1.0 character range](https://www.w3.org/TR/xml/#charsets).
+An invalid reference such as `&#0;` rejects the entire document. Comments,
+CDATA and escaped text such as `&amp;#0;` retain their literal meaning.
+A possible numeric reference triggers a preliminary parse without expansion.
+Ordinary UTF-8 feeds without `&#` need only one parse.
 These failures produce `Malformed` and `RefreshStatus::ParseError` even when
 `accept_partial` is enabled. The last accepted ETag remains in use.
 
