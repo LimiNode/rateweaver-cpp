@@ -11,6 +11,10 @@ function(rateweaver_test target source)
     set_tests_properties(${target} PROPERTIES TIMEOUT 30)
 endfunction()
 
+# Preserve the selected multi-config build. An unnamed single-config build
+# still needs a nonempty --config argument in the independent consumer scripts.
+set(rateweaver_test_config "$<IF:$<BOOL:$<CONFIG>>,$<CONFIG>,Release>")
+
 rateweaver_test(rateweaver_core_tests core_tests.cpp)
 rateweaver_test(rateweaver_odr_test "odr_main.cpp;odr_peer.cpp")
 
@@ -78,7 +82,7 @@ add_test(NAME rateweaver_superproject
     COMMAND ${CMAKE_COMMAND}
         "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}" "-DBUILD_DIR=${PROJECT_BINARY_DIR}"
         "-DGENERATOR=${CMAKE_GENERATOR}" "-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
-        "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCONFIG=$<CONFIG>"
+        "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCONFIG=${rateweaver_test_config}"
         "-DDEPENDENCY_CONFIG=${PROJECT_BINARY_DIR}/dependency-test-config.cmake"
         "-DHOST_JSON=${RATEWEAVER_BUILD_PROVIDERS}" "-DHOST_ECB=${RATEWEAVER_ENABLE_ECB}"
         "-DHOST_KURLYK=${RATEWEAVER_ENABLE_KURLYK}"
@@ -99,8 +103,48 @@ if(RATEWEAVER_ENABLE_ECB)
     target_compile_definitions(rateweaver_provider_tests PRIVATE RATEWEAVER_TEST_ECB=1)
 endif()
 
+if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_ENABLE_ECB)
+    add_executable(rateweaver_ecb_service_tests ecb_service_tests.cpp)
+    target_link_libraries(rateweaver_ecb_service_tests PRIVATE rateweaver::service rateweaver::ecb)
+    target_compile_definitions(rateweaver_ecb_service_tests PRIVATE KURLYK_AUTO_INIT=0)
+    set_target_properties(rateweaver_ecb_service_tests PROPERTIES
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+    add_test(NAME rateweaver_ecb_service COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py" --exe $<TARGET_FILE:rateweaver_ecb_service_tests>)
+    set_tests_properties(rateweaver_ecb_service PROPERTIES TIMEOUT 100)
+endif()
+
 if(RATEWEAVER_ENABLE_KURLYK AND RATEWEAVER_BUILD_PROVIDERS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(rateweaver_service_tests service_tests.cpp)
+    target_link_libraries(rateweaver_service_tests PRIVATE rateweaver::service rateweaver::providers)
+    set(RATEWEAVER_TEST_PUBLICATIONS 10 CACHE STRING "Sequential updates per service mode (1..2000)")
+    if(NOT RATEWEAVER_TEST_PUBLICATIONS MATCHES "^[1-9][0-9]*$" OR RATEWEAVER_TEST_PUBLICATIONS GREATER 2000)
+        message(FATAL_ERROR "RATEWEAVER_TEST_PUBLICATIONS must be an integer from 1 to 2000")
+    endif()
+    target_compile_definitions(rateweaver_service_tests PRIVATE KURLYK_AUTO_INIT=0
+        RATEWEAVER_TEST_PUBLICATIONS=${RATEWEAVER_TEST_PUBLICATIONS})
+    set_target_properties(rateweaver_service_tests PROPERTIES
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+    # Each invocation runs two series. Allow 125 ms per update plus the other fixtures.
+    math(EXPR service_timeout "90 + 2 * ${RATEWEAVER_TEST_PUBLICATIONS} / 8")
+    math(EXPR service_ctest_timeout "${service_timeout} + 10")
+    add_test(NAME rateweaver_service_manual COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
+        --exe $<TARGET_FILE:rateweaver_service_tests> --timeout ${service_timeout} --manual)
+    add_test(NAME rateweaver_service_background COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
+        --exe $<TARGET_FILE:rateweaver_service_tests> --timeout ${service_timeout})
+    set_tests_properties(rateweaver_service_manual rateweaver_service_background
+        PROPERTIES TIMEOUT ${service_ctest_timeout})
+    foreach(mode manual background)
+        if(TARGET rateweaver_service_${mode})
+            add_test(NAME rateweaver_service_${mode}_example COMMAND Python3::Interpreter
+                "${CMAKE_CURRENT_SOURCE_DIR}/http_server.py"
+                --exe $<TARGET_FILE:rateweaver_service_${mode}> --url-path /cdn --direct --timeout 20)
+            set_tests_properties(rateweaver_service_${mode}_example PROPERTIES TIMEOUT 30)
+        endif()
+    endforeach()
     add_executable(rateweaver_kurlyk_http_tests kurlyk_http_tests.cpp)
     target_link_libraries(rateweaver_kurlyk_http_tests PRIVATE rateweaver::kurlyk rateweaver::providers)
     target_compile_definitions(rateweaver_kurlyk_http_tests PRIVATE KURLYK_AUTO_INIT=0)
@@ -129,7 +173,7 @@ endif()
 # Each header is the sole include of a C++17 translation unit. Use only its
 # owning component so an unrelated optional dependency cannot mask a bad include.
 file(GLOB_RECURSE public_headers CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/include/*.hpp")
-set(header_components rateweaver providers ecb kurlyk)
+set(header_components rateweaver providers ecb kurlyk service)
 foreach(component IN LISTS header_components)
     set(headers_${component} "")
 endforeach()
@@ -141,6 +185,8 @@ foreach(header IN LISTS public_headers)
         set(component providers)
     elseif(relative STREQUAL "rateweaver/providers/ecb.hpp")
         set(component ecb)
+    elseif(relative STREQUAL "rateweaver/service.hpp")
+        set(component service)
     elseif(relative STREQUAL "rateweaver/runtime.hpp" OR relative MATCHES "^rateweaver/runtime/")
         set(component kurlyk)
     endif()
@@ -164,6 +210,19 @@ foreach(component IN LISTS header_components)
     endif()
 endforeach()
 
+if(RATEWEAVER_INSTALL AND TARGET rateweaver_kurlyk_http_dependency)
+    set(RATEWEAVER_TEST_KURLYK_120_SOURCE_DIR "" CACHE PATH
+        "Optional clean Kurlyk 1.2.0 checkout with its Asio and WebSocket gitlinks")
+    add_test(NAME rateweaver_installed_clients COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/installed_clients.py"
+        --build "${PROJECT_BINARY_DIR}" --config "${rateweaver_test_config}"
+        --generator "${CMAKE_GENERATOR}" --platform=${CMAKE_GENERATOR_PLATFORM}
+        --ssl=${test_openssl_root} --compiler=${CMAKE_CXX_COMPILER}
+        --legacy=${RATEWEAVER_TEST_KURLYK_120_SOURCE_DIR}
+        "--prefixes=${CMAKE_PREFIX_PATH}")
+    set_tests_properties(rateweaver_installed_clients PROPERTIES TIMEOUT 1500)
+endif()
+
 if(RATEWEAVER_INSTALL)
     add_test(NAME rateweaver_installed_consumer
         COMMAND ${CMAKE_COMMAND}
@@ -175,7 +234,7 @@ if(RATEWEAVER_INSTALL)
             "-DGENERATOR=${CMAKE_GENERATOR}"
             "-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
             "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
-            "-DCONFIG=$<CONFIG>"
+            "-DCONFIG=${rateweaver_test_config}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/installed_consumer.cmake")
     set_tests_properties(rateweaver_installed_consumer PROPERTIES TIMEOUT 300)
     if(RATEWEAVER_BUILD_PROVIDERS OR RATEWEAVER_ENABLE_ECB OR RATEWEAVER_ENABLE_KURLYK)
@@ -189,8 +248,9 @@ if(RATEWEAVER_INSTALL)
                 "-DCONSUMER_TYPE=components"
                 "-DCONSUME_JSON=${RATEWEAVER_BUILD_PROVIDERS}" "-DCONSUME_ECB=${RATEWEAVER_ENABLE_ECB}"
                 "-DCONSUME_KURLYK=${RATEWEAVER_ENABLE_KURLYK}"
+                "-DCONSUME_SERVICE=${RATEWEAVER_ENABLE_KURLYK}"
                 "-DGENERATOR=${CMAKE_GENERATOR}" "-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
-                "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCONFIG=$<CONFIG>"
+                "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DCONFIG=${rateweaver_test_config}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/installed_consumer.cmake")
         set_tests_properties(rateweaver_installed_components PROPERTIES TIMEOUT 300)
     endif()
@@ -211,7 +271,8 @@ file(WRITE "${PROJECT_BINARY_DIR}/dependency-test-config.cmake"
     "set(DEPENDENCY_PREFIX_PATH [==[${CMAKE_PREFIX_PATH}]==])\n")
 
 if(RATEWEAVER_IS_TOP_LEVEL AND RATEWEAVER_ENABLE_KURLYK)
-    foreach(executable rateweaver_kurlyk_http_tests rateweaver_curl_runtime_tests rateweaver_native_https_tests)
+    foreach(executable rateweaver_kurlyk_http_tests rateweaver_service_tests rateweaver_ecb_service_tests
+            rateweaver_curl_runtime_tests rateweaver_native_https_tests)
         if(TARGET ${executable})
             rateweaver_copy_runtime_dlls(${executable})
         endif()

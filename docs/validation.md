@@ -1,3 +1,144 @@
+# RateWeaver validation
+
+## ECB character references
+
+The [provider tests](../tests/provider_tests.cpp) check XML 1.0 character
+ranges, numeric overflow, text and attributes, comments, CDATA and escaped
+text. Valid and invalid numeric references are exercised in UTF-8, UTF-16
+and UTF-32, including both byte orders for the wide encodings.
+
+With `RATEWEAVER_ENABLE_ECB` and `RATEWEAVER_ENABLE_KURLYK` enabled, the
+[ECB service test](../tests/ecb_service_tests.cpp) runs without a JSON
+dependency. The loopback server tests decimal and hexadecimal references
+to U+0000 with both settings of `accept_partial`. The service must reject
+the second HTTP 200 as `ParseError` / `Malformed`. That response and the
+following 304 preserve the same snapshot at EUR/USD 1.25, revision 1.
+The next valid response publishes 1.28 at revision 2. Requests 2 through 4
+carry the original ETag, and request 5 carries the new one.
+
+```sh
+ctest --test-dir build -C Release -V -R '^rateweaver_(provider_tests|ecb_service)$'
+```
+
+## Kurlyk 1.2.1 and the installed SDK (2026-12-29)
+
+On `feff7e8` with both clients at 1.2.0, CMake selected `kurlyk::kurlyk`,
+but GCC found the HTTP bundle's raw WebSocket bridge first and failed
+to include `client_ws.hpp`. The [installed-client test](../tests/installed_clients.py)
+builds a two-translation-unit application linking only `rateweaver::service`.
+One unit includes the service first. The other includes Kurlyk first to expose
+Windows macros that can also be present in a host application. The test
+reads the compiler's dependencies for both units, checks feature macros,
+performs local HTTP and (with a full client) WebSocket echo, then checks
+a separate HTTP request after service shutdown. It exercises separate,
+relocated prefixes and both orders of installation into a clean shared prefix.
+
+Run the [native build](dependencies.md#bundled-standalone) with
+`-DRATEWEAVER_TEST_PUBLICATIONS=2000` for the long sequence check.
+Set `RATEWEAVER_TEST_KURLYK_120_SOURCE_DIR` to an independent checkout of
+`509a5fc25139d98e19ccfc8024dfaa8e6cfdcf3d` with its Asio and
+Simple-WebSocket-Server submodules to repeat the oldest full-client test.
+The Linux and MSVC Release jobs set both options. The sequence check fails if
+eight seconds pass without a publication, or if any event or revision is missing.
+The process timeout scales with the requested count because Windows can round
+short sleeps up to a full scheduler tick. The local sequence endpoint ends each
+HTTP response by closing its side first. This limits client port pressure when
+running thousands of connections in parallel test processes. CTest only uses
+local fixtures by default.
+
+```sh
+ctest --test-dir build -C Release -V -R '^rateweaver_(installed_clients|service_manual|service_background)$'
+```
+
+The service suite checks matched source events and consecutive graph revisions
+in all four processing combinations. A validated 304, invalid JSON, an oversized
+body and a truncated transfer preserve the snapshot and observation times.
+The loopback feed also sends a valid JSON prefix, a raw NUL and a second
+document. The service reports a parse error and retains the graph and ETag
+until the next valid response. Parser tests cover both byte orders of
+UTF-16 and UTF-32, zero code units and incomplete trailing units.
+Two external stop callers wait for an active handler. The core suite prices
+a mixed USD, RUB and USDT batch at the inclusive age limit and one millisecond
+later on the same graph. It covers negative and zero amounts, unknown currency,
+future applicability and withdrawal of the USDT quote.
+
+## v0.2.0 candidate qualification (2026-12-20)
+
+The [draft PR](https://github.com/LimiNode/rateweaver-cpp/pull/4) started
+from v0.1.1 at `f7dd25d50ca5ba3577558146873b2bc495aa3622`. The results
+in this section use the original gitlinks at `feff7e8`, including Kurlyk 1.2.0.
+The initial candidate `25021ee` ran both named
+service tests through manual processing. Its successful results did not
+exercise service worker behavior in those tests. The revised suite selects
+the **Kurlyk** mode explicitly and exercises both **RateService** modes in
+each run. Both example executables also run against loopback feeds.
+
+### Local results
+
+MinGW GCC 15.2, CMake 4.2.3, C++17 Release on Windows x64. The HTTP profiles
+use the pinned PREBUILT curl 8.24.0. All listed tests ran without public feeds.
+
+| Profile | CTest | Public headers compiled individually |
+| --- | --- | --- |
+| Core only | 6/6 | 12 |
+| HTTP and service, JSON and XML disabled | 10/10 | 15 |
+| HTTP, service, JSON, ECB and examples | 17/17 | 20 |
+
+The installed consumer resolves `service` before requesting any parsers.
+Core discovery also runs with all optional dependencies disabled. The
+embedded tests include a C++17 application using the full Kurlyk target
+with HTTP, WebSocket, authentication and OAuth enabled. RateService and the
+low-level refresh share the application's runtime. The two C++ snippets in
+both READMEs compile against the relocated installation.
+
+The [service tests](../tests/service_tests.cpp) cover the following cases.
+
+- A first pass submits immediately. Invalid lifecycle transitions, nested
+  and concurrent passes are rejected. Stop from a parser or handler does
+  not wait on itself. External stop waits for a blocked handler and suppresses
+  later delivery. Destruction with an active request produces peer disconnect
+  and leaves the shared runtime usable.
+- Processing thread identity is checked for both event types. Handlers read
+  rates, replace themselves, throw exceptions and request stop. Two completed
+  providers in one pass yield two ordered results and one graph notification.
+- Concurrent readers use alternating source batches whose cross-rate must
+  remain constant. Old graphs survive later publications and service
+  destruction. Conversions and validated 304s preserve the snapshot pointer.
+- Independent provider intervals, native retries, sequential execution,
+  a blocked provider, HTTP 503 after success, an unavailable provider and
+  policy-rejected rates exercise readiness and preservation of old data.
+  The [native tests](../tests/kurlyk_http_tests.cpp) also verify that a
+  zero-frequency sequential limit queues the second request behind a gate.
+
+### Reproduction
+
+Use the [standalone build commands](dependencies.md#bundled-standalone).
+To repeat the two service suites and both examples with a fresh loopback
+server for each invocation, run the following command.
+
+```sh
+ctest --test-dir build-mingw -C Release -R "^rateweaver_service_" --repeat until-fail:10 -V
+```
+
+All 40 invocations passed with HTTP, HTTPS and ALL proxy settings pointing
+to an unavailable local proxy and no localhost exception. The loopback
+clients explicitly selected direct connections. Public feeds retain the
+application's proxy policy.
+
+An independent Windows idle check ran one loopback feed with the default
+100 ms service interval and a one-hour provider interval. After the first
+graph, the host stopped pumping its manual Kurlyk runtime during measurement.
+`GetProcessTimes` recorded 15.625 ms of process CPU in 10.003 s with the
+service running (about 0.16% of one core), and 0 ms in 10.011 s after stop.
+There was one refresh and one revision. The observed difference was one
+timer increment. This is a local observation for the idle case, with no
+portable timing threshold or throughput claim.
+
+The [PR checks](https://github.com/LimiNode/rateweaver-cpp/pull/4/checks)
+identify the exact revisions and conclusions of the GitHub Actions matrix.
+Previously excluded qualification areas remain out of scope. The historical
+results below apply to their own revisions.
+
 ## v0.1.1 qualification (2026-12-18)
 
 This section records the qualification of RateWeaver v0.1.1 with Kurlyk
@@ -39,7 +180,7 @@ HTTP compatibility, performance follow-up and v1.1.1 behavioral compatibility
 remain ordinary engineering checks. Merge, tag and release require separate
 acceptance.
 
-# Standalone foundation validation
+## Standalone foundation validation
 
 ## Release qualification handoff (2026-12-15)
 

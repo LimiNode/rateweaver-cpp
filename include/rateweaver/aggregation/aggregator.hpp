@@ -260,8 +260,8 @@ public:
             retained.reserve(eligible.size());
             for (const auto index : eligible) {
                 const double value = *result.samples[index].rate;
-                const double relative = std::max(value / baseline,
-                                                 baseline / value) - 1.0;
+                // Windows headers may define a function-like max macro in the host.
+                const double relative = (std::max)(value / baseline, baseline / value) - 1.0;
                 if (relative > *options.max_relative_deviation) {
                     result.samples[index].exclusion = QuoteExclusionReason::Outlier;
                 } else {

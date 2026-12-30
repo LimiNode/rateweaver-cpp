@@ -16,8 +16,10 @@
 namespace rateweaver {
 namespace provider_detail {
 
-/// \brief Rejects duplicate object members instead of silently retaining the last one.
+/// \brief Rejects raw NUL bytes and duplicate object members.
 inline std::optional<nlohmann::json> read_json(std::string_view body) {
+    // The JSON lexer treats a raw NUL as end of input even with an explicit range.
+    if (body.find('\0') != std::string_view::npos) return std::nullopt;
     std::vector<std::set<std::string>> keys;
     bool duplicate = false;
     const auto callback = [&](int, nlohmann::json::parse_event_t event, nlohmann::json& value) {

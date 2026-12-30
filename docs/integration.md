@@ -8,7 +8,8 @@ are not broker tick streams, execution prices or a historical rate database.
 Link `rateweaver::rateweaver` for Core, Aggregation and Routing. Core requires
 Time Shield 2.0 and platform thread support, but no HTTP, JSON or XML library.
 Optional components are `rateweaver::providers` (CDN/CBR JSON),
-`rateweaver::ecb` (ECB XML) and `rateweaver::kurlyk` (native async refresh).
+`rateweaver::ecb` (ECB XML), `rateweaver::kurlyk` (native async refresh)
+and [`rateweaver::service`](#rateservice-facade) (periodic updates and conversion).
 See [dependencies](dependencies.md) for pins and dependency selection.
 
 An embedding project supplies shared dependency targets before
@@ -19,7 +20,7 @@ Installed consumers discover dependencies independently:
 
 ```cmake
 find_package(TimeShield 2.0 CONFIG REQUIRED)
-find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS providers ecb kurlyk)
+find_package(rateweaver 0.2.0 CONFIG REQUIRED COMPONENTS providers ecb kurlyk)
 target_link_libraries(my_application PRIVATE
     rateweaver::providers rateweaver::ecb rateweaver::kurlyk)
 ```
@@ -37,6 +38,67 @@ artifacts. A host-provided target must expose Kurlyk v1.2.0 or a compatible
 later version. Configure timeouts, retries and rate limits on the client.
 The refresh constructor sets its own body limit and can set a receive budget.
 
+### Installed HTTP client
+
+Choose one Kurlyk target before loading the service. When the application
+also needs WebSocket, find the full package first. Both 1.2.0 and 1.2.1
+support this configuration.
+
+```cmake
+find_package(kurlyk 1.2.1 EXACT CONFIG REQUIRED)
+find_package(rateweaver 0.2.0 EXACT CONFIG REQUIRED COMPONENTS service)
+target_link_libraries(my_application PRIVATE rateweaver::service)
+target_compile_definitions(my_application PRIVATE KURLYK_AUTO_INIT=0)
+rateweaver_copy_runtime_dlls(my_application)
+```
+
+For HTTP only, replace the first line with
+`find_package(RateWeaverKurlykHttp 1.2.1 EXACT CONFIG REQUIRED)`. That
+target already disables auto-init, WebSocket, authentication and OAuth.
+Apply the same Kurlyk settings to every translation unit in the process.
+With either selection the host calls `kurlyk::init` and `kurlyk::deinit`.
+
+Install to a **clean prefix** when upgrading a previous bundled HTTP SDK.
+Old releases left `include/kurlyk.hpp` and `include/kurlyk/` at the common
+root. Those files may also belong to a full Kurlyk installation, so the
+installer leaves them in place. Configure consumers in a fresh build tree
+and remove the old prefix from the search path. The current HTTP package
+uses its own directory. A full client keeps its generated WebSocket bridge.
+To install the application-facing component alone, use
+`cmake --install build --component RateWeaver --prefix /path/to/sdk` and
+provide Time Shield and all selected optional dependencies separately.
+
+### One client for several libraries
+
+A later `find_package(kurlyk)` cannot change a choice already made by
+`rateweaver::service`. Loading the HTTP-only component first and linking a
+second library with the full client can mix AUTH and OAuth definitions and
+disable WebSocket. A host that needs all features can reject this combination
+at configure time. For example, with the optional ProxyQ transport and both
+libraries' JSON providers installed, use the common parent scope.
+
+```cmake
+find_package(kurlyk 1.2.1 EXACT CONFIG REQUIRED)
+find_package(rateweaver 0.2.0 EXACT CONFIG REQUIRED COMPONENTS service providers)
+find_package(proxyq 0.1.0 EXACT CONFIG REQUIRED COMPONENTS kurlyk providers)
+get_target_property(selected rateweaver_deps::kurlyk INTERFACE_LINK_LIBRARIES)
+if(NOT selected STREQUAL "kurlyk::kurlyk")
+    message(FATAL_ERROR "Select the full Kurlyk client before loading RateWeaver")
+endif()
+target_link_libraries(my_application PRIVATE rateweaver::service rateweaver::providers
+                                             proxyq::kurlyk proxyq::providers)
+target_compile_definitions(my_application PRIVATE KURLYK_AUTO_INIT=0)
+rateweaver_copy_runtime_dlls(my_application)
+```
+
+With `add_subdirectory`, provide the same full `kurlyk::kurlyk` target before
+either library and set `RATEWEAVER_DEPENDENCY_MODE=EXISTING`. Supply the
+common Time Shield and JSON targets in that parent. Check the selection
+after both subdirectories. Keep a single set of Kurlyk feature flags on
+all host targets, including the ones built from separate translation units.
+Verify compiler dependencies for both header orders. The application owns
+the common runtime and shuts it down after the last client has stopped.
+
 ### Shared curl deployment and TLS trust
 
 The MinGW binary fallback uses `libcurl-x64.dll` and its matching import
@@ -45,7 +107,7 @@ imported runtime DLL beside their executables automatically. Consumers own
 their executable directory and opt in to the exported CMake helper:
 
 ```cmake
-find_package(rateweaver 0.1.1 CONFIG REQUIRED COMPONENTS kurlyk)
+find_package(rateweaver 0.2.0 CONFIG REQUIRED COMPONENTS kurlyk)
 add_executable(my_application main.cpp)
 target_link_libraries(my_application PRIVATE rateweaver::kurlyk)
 rateweaver_copy_runtime_dlls(my_application)
@@ -64,7 +126,7 @@ HTTP shim and prebuilt curl. Separate relocated prefixes work through
 `CMAKE_PREFIX_PATH`, without build-machine DLL paths in the installed package.
 
 The prebuilt backend is LibreSSL. Direct curl probes used native Windows
-ROOT/CA trust stores successfully. On Windows, Kurlyk v1.2.0 sets `CURLOPT_CAINFO`
+ROOT/CA trust stores successfully. On Windows, Kurlyk v1.2.1 sets `CURLOPT_CAINFO`
 to the client's configured CA file or to adjacent `curl-ca-bundle.crt` when the
 setting is empty. The pinned package omits that bundle. For kurlyk HTTPS,
 configure a trusted bundle with `HttpClient::set_ca_file()` or deploy
@@ -103,11 +165,13 @@ macros coherent across all translation units. Reuse an existing network-runtime
 owner. If the host adopts explicit startup, consistently select
 `KURLYK_AUTO_INIT=0` for every native consumer rather than mixing startup policies.
 
-The host owns one process-wide kurlyk runtime and one persistent, dedicated
-`HttpClient` per provider identity. Configure headers, TLS, native
+### Low-level refresh
+
+For direct `KurlykRefresh` use, the host owns one process-wide Kurlyk runtime
+and one persistent, dedicated `HttpClient` per provider identity. Configure headers, TLS, native
 timeouts/retries and rate-limit handles once. Construct `KurlykRefresh`, submit
 with `start()` and call `poll()` from the host event loop. Parsing/publication
-happen on that host thread. RateWeaver creates no worker or scheduler.
+happen on that host thread. `KurlykRefresh` creates no worker or scheduler.
 
 `min_interval_ms` uses monotonic time; quote timestamps use UTC milliseconds.
 Those clocks are separate from native HTTP limits. Busy starts cannot overlap
@@ -202,18 +266,158 @@ financial boundary. See [conversion](../examples/convert.cpp) for the domain
 model and [persistent refresh](../examples/provider_refresh.cpp) for lifecycle;
 the live provider smoke remains a separate opt-in diagnostic.
 
+## RateService facade
+
+Use [`<rateweaver/service.hpp>`](../include/rateweaver/service.hpp) for
+periodic refresh and read-only access to the latest rates. Enable
+`RATEWEAVER_ENABLE_KURLYK`. For the CDN and CBR factories also enable
+`RATEWEAVER_BUILD_PROVIDERS`. A custom `Provider` needs no JSON or XML target.
+
+```cmake
+find_package(rateweaver 0.2.0 CONFIG REQUIRED COMPONENTS service providers)
+target_link_libraries(my_app PRIVATE rateweaver::service rateweaver::providers)
+rateweaver_copy_runtime_dlls(my_app)
+```
+
+### Host loop and worker
+
+Choose the Kurlyk mode **before registering the first provider**. Constructing
+a native client can initialize Kurlyk if the application has not done so.
+Use `KURLYK_AUTO_INIT=0` consistently across the host for explicit startup.
+RateService never calls `kurlyk::init()`, `kurlyk::process()` or `kurlyk::deinit()`.
+Choose the service mode separately. All four combinations are supported.
+
+| Kurlyk mode | Manual RateService | Background RateService |
+| --- | --- | --- |
+| `kurlyk::init(false)` | Host calls both `kurlyk::process()` and `service.process()` | Host pumps Kurlyk, service worker polls providers |
+| `kurlyk::init(true)` | Native worker drives HTTP, host calls `service.process()` | Native worker drives HTTP, service worker polls providers |
+
+The following snippets use `<rateweaver/service.hpp>`,
+`<rateweaver/providers.hpp>` and `<iostream>`. The host supplies its event loop and TLS
+configuration. The [manual example](../examples/rate_service_manual.cpp)
+includes a deadline and handles an unavailable rate.
+
+```cpp
+kurlyk::init(false);
+{
+    rateweaver::RateService service;
+    service.add_provider(rateweaver::cdn_provider("USD"));
+    while (running) {
+        kurlyk::process();
+        service.process();
+        // Handle application work and wait for the next host tick.
+    }
+    service.stop();
+}
+kurlyk::deinit();
+```
+
+For [background operation](../examples/rate_service_background.cpp), keep
+the owner alive while serving requests. This handler runs on the service
+worker. Transfer results to the application thread when needed.
+
+```cpp
+kurlyk::init(true);
+{
+    rateweaver::RateService service;
+    service.add_provider(rateweaver::cbr_provider());
+    service.add_provider(rateweaver::cdn_provider("USD"));
+    service.set_on_updated([&](const rateweaver::RatesUpdatedEvent&) {
+        if (const auto result = service.convert(1000.0, "USD", "RUB")) {
+            std::cout << *result.amount << " RUB\n";
+        }
+    });
+    if (service.start()) {
+        // Run the application here.
+    }
+    service.stop();
+}
+kurlyk::deinit();
+```
+
+### Public contract
+
+`RateService` is noncopyable. Its explicit constructor takes
+`RateServiceOptions options = {}`. The options contain `RouterOptions routing`
+and `std::chrono::milliseconds process_interval{100}`. A nonpositive worker
+interval throws `std::invalid_argument`. The worker performs an immediate
+pass and then waits interruptibly **after each pass**. Slow parsers or
+handlers delay all providers on that service. The host determines the manual
+tick frequency. Each provider has its own [refresh settings](providers.md#rateservice-configuration).
+
+| Operation | Effect |
+| --- | --- |
+| `void add_provider(Provider, ProviderOptions = {})` | Registers a unique source while idle. Invalid or duplicate input throws `std::invalid_argument`. Closed registration throws `std::logic_error`. |
+| `bool process()` | Selects manual mode on first use and attempts due requests immediately. Returns true for an accepted pass, even if no rate changed. Returns false during another pass, from a nested call, in background mode or after stop. Call outside Kurlyk callbacks. |
+| `bool start()` | Starts one worker from idle. Returns false after any mode selection or stop. Thread creation errors propagate and leave the service idle. |
+| `bool is_running() const noexcept` | True only in background mode until stop is requested. Manual mode always reports false. |
+| `void stop() noexcept` | Terminal and repeatable. Closes registration, wakes the worker and requests cancellation of this service's requests by ID. Recreate the service to change providers or restart. |
+| `bool is_ready() const noexcept` | True once a nonempty graph has been published, even with other providers pending or failing. It says nothing about a particular route or freshness. |
+| `std::shared_ptr<const QuoteGraph> snapshot() const noexcept` | Empty before the first publication. A retained graph survives updates, stop and service destruction. |
+| `ConversionResult convert(double, std::string_view, std::string_view) const` | Converts an amount from source to target against one snapshot. Before publication the result is `NoRoute`, including for equal codes. |
+| `std::optional<double> get_rate(std::string_view, std::string_view) const` | Converts one unit. Returns an empty optional if the route or policy fails. |
+
+An external `stop()` waits for the current pass, including its handlers,
+and joins the worker if present. From a parser or handler, `stop()` requests
+shutdown and returns without waiting on itself. The owner calls `stop()`
+again or destroys the service after the handler returns. Keep captured
+objects alive until that barrier. Avoid making a handler wait on the thread
+joining it. A native cancellation is asynchronous. Let the host continue
+driving Kurlyk and destroy the service before global teardown. A stopped
+service retains its last published rates.
+
+### Events and snapshots
+
+Register a handler with `set_on_provider_result(std::function<void(const ProviderResultEvent&)>)`
+or `set_on_updated(std::function<void(const RatesUpdatedEvent&)>)`. Pass `{}`
+to clear it. A dispatch already holding a handler can finish. Callbacks run
+on the manual caller or service worker, outside service locks and outside
+Kurlyk's native callbacks. They may call `convert()`, `get_rate()`, `snapshot()`,
+replace handlers or request stop. Each handler exception is caught separately.
+Parser exceptions yield `ParseError`. Copy event data needed after return.
+Other processing exceptions propagate to a manual caller. The background
+worker waits until its next tick and continues with the last published graph.
+
+1. Each pass polls providers in registration order. Only `Updated` changes the
+   book. A pass with several successful source replacements publishes one graph
+   with the final book revision. Conversions never rebuild it. A 304 or error
+   alone leaves the pointer and revision unchanged.
+2. After publication the service delivers `ProviderResultEvent` with
+   `std::string source_id` and `RefreshResult result` for each completed
+   refresh, including errors and validated 304s.
+3. At most one `RatesUpdatedEvent` follows, with `std::uint64_t revision`
+   equal to `graph->revision()` and `std::shared_ptr<const QuoteGraph> graph`.
+   A stop request suppresses remaining deliveries. Stop does not guarantee
+   a final cancellation event for every provider.
+
+Independent conversions can see different publications. For a group of
+valuations retain the snapshot while the router borrows it. Use the same
+`RouterOptions` and fix `aggregation.reference_time` if both conversions
+must use the same valuation instant.
+
+```cpp
+if (const auto graph = service.snapshot()) {
+    const auto revision = graph->revision();
+    const rateweaver::RateRouter router(*graph, options);
+    const auto usd = router.convert(1000.0, "RUB", "USD");
+    const auto eur = router.convert(1000.0, "RUB", "EUR");
+    // Check usd and eur separately. Both used revision.
+}
+```
+
 ## Qualification for an existing engine host
 
 Configure a single compatible Time Shield 2, JSON/XML, CURL and native kurlyk
 target graph before adding RateWeaver. Reuse `kurlyk::kurlyk` with its existing
-features; link `rateweaver::kurlyk` only into the engine capability that owns
-refresh. Keep HTTP clients, scheduling and runtime startup/shutdown in the host.
+features. Link `rateweaver::service` or `rateweaver::kurlyk` into the capability
+that owns refresh. The host owns global runtime startup and shutdown.
 The independent full-client test verifies the included C++17 HTTP/WebSocket
 scenario; a downstream application's exact feature/ABI graph still needs its
 own integration check.
 
 Resolve one application-owned trusted CA bundle location and pass it to each
-native HTTP client through `set_ca_file()` before constructing refresh. Deploy
+native HTTP client through `set_ca_file()` before constructing refresh. With
+`RateService`, use `ProviderOptions::configure_client` for this step. Deploy
 the chosen curl DLL beside the executable with the explicit runtime helper.
 Use the common qualified 8.24.0 pin for fallback resolution; an already provided
 host target wins, so updating a library's fallback does not silently replace a

@@ -12,7 +12,7 @@ configure, not during CTest.
 | Submodule | Release | Exact commit | Used by |
 | --- | --- | --- | --- |
 | `external/time-shield-cpp` | v2.0.0 | `d5f1203f24341e4146af35d5bb36e762056d181f` | Required Core types, UTC/monotonic clocks, calendar conversion |
-| `external/kurlyk` | v1.2.0 | `509a5fc25139d98e19ccfc8024dfaa8e6cfdcf3d` | Optional native async refresh |
+| `external/kurlyk` | v1.2.1 | `8998ca6f167f7bfc6e34742149cbeafc2900eb7c` | Optional native async refresh and RateService |
 | `external/json` | v3.12.0 | `55f93686c01528224f448c19128836e7df245f72` | Optional CDN/CBR JSON parsers |
 | `external/pugixml` | v1.16 | `c8033ce9d039e7f9d134877c363397b3cfe20816` | Optional ECB XML parser |
 | `external/curl` | curl-8_24_0 | `e84766b621302deca6061aa5687a24e73bfaabbe` | Optional `SOURCE` libcurl build; not needed for MinGW `PREBUILT` |
@@ -26,7 +26,8 @@ links `time_shield::time_shield` transitively. Installed Core consumers discover
 `TimeShield >= 2.0` unless the host already supplies that target. No header-path
 probing or alternate clock/calendar implementation chooses a different major.
 
-The v0.1.1 release updates only the Kurlyk gitlink from the v0.1.0 release.
+The only gitlink change for v0.2.0 is Kurlyk 1.2.0 to 1.2.1. The v0.1.1 release
+updated only the Kurlyk gitlink from the v0.1.0 release.
 The [original acquisition check](validation.md#clean-dependency-acquisition)
 records the previous graph. The [current qualification](validation.md)
 covers the new Kurlyk client with the same curl, TLS and parser dependencies.
@@ -75,7 +76,7 @@ The shared ecosystem snapshot is
 at `6b3207decfb4a7b04b086ab47eb186e6784edf0c`. It preserves all 367 files of
 the official archive byte for byte, plus qualification evidence. RateWeaver
 uses its `include/curl/`, `lib/libcurl.dll.a` and `bin/libcurl-x64.dll`.
-The Kurlyk v1.2.0 full-client test reuses the same host curl target.
+The Kurlyk v1.2.1 full-client test reuses the same host curl target.
 An offline configure can provide `FETCHCONTENT_SOURCE_DIR_RW_CURL`.
 
 Official archive:
@@ -148,9 +149,16 @@ an existing target name alone cannot validate every ABI/feature combination.
 
 ## Installed consumers
 
-Use `find_package(rateweaver CONFIG REQUIRED)` for Core; select components
-`providers`, `ecb`, `kurlyk` as needed. The consumer discovers dependencies in
-their own prefixes; RateWeaver exports no absolute source include directory.
+Use `find_package(rateweaver CONFIG REQUIRED)` for Core. Select components
+`providers`, `ecb`, `kurlyk` and `service` as needed. Requesting `service`
+also imports `rateweaver::kurlyk`. Add `providers` or `ecb` only for the
+corresponding parsers. The consumer discovers dependencies in their own
+prefixes. RateWeaver exports no absolute source include directory.
+The bundled `RateWeaverKurlykHttp` version comes from Kurlyk's own CMake
+project declaration. Its headers live under `include/rateweaver-kurlyk-http`
+and only its client target adds that include root. See the [migration
+instructions](integration.md#installed-http-client) before reusing a prefix.
+
 The optional HTTP component accepts an existing native kurlyk target/package or
 the separately named `RateWeaverKurlykHttp` package. Both package searches
 require version 1.2.0 or a compatible later version. When the application
@@ -160,7 +168,7 @@ bundled build also installs its enabled dependencies; the `RateWeaver` install
 component isolates the library so dependencies can occupy separate prefixes.
 
 See [validation](validation.md) for bundled, existing-target and relocated
-cross-prefix consumer checks, and the [Kurlyk v1.2.0 contract](kurlyk-limitations.md)
+cross-prefix consumer checks, and the [Kurlyk v1.2.1 contract](kurlyk-limitations.md)
 for native cancellation and receive budgets.
 
 Native consumer validation additionally uses kurlyk's own gitlinks for Asio

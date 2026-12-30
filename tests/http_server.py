@@ -28,6 +28,7 @@ class FeedServer(http.server.ThreadingHTTPServer):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
 
     def handle(self):
         try:
@@ -109,6 +110,51 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     self.respond(200, CDN, {"ETag": '"stable-v1"'})
                 return
+            if path == "/service-sequence":
+                # Close-delimited HTTP makes the server send FIN first. Long series
+                # otherwise leave thousands of client ports in TIME_WAIT on Windows.
+                self.send_response(200)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(CDN)
+                return
+            if path.startswith("/service-ecb/"):
+                self.ecb_refresh(path, count)
+                return
+            if path == "/service-preserve":
+                if count == 1:
+                    self.respond(200, CDN, {"ETag": '"keep"'})
+                elif count == 2:
+                    self.respond(304 if self.headers.get("If-None-Match") == '"keep"' else 400)
+                elif count == 3:
+                    self.respond(200, b"{")
+                elif count == 4:
+                    self.respond(200, CDN + b" " * 2048)
+                elif count == 5:
+                    # An incomplete response after headers avoids reliance on an idle port.
+                    self.send_response(200)
+                    self.send_header("Content-Length", "100")
+                    self.end_headers()
+                    self.close_connection = True
+                elif count == 6:
+                    damaged = CDN.replace(b"0.8", b"0.91") + b"\x00" + CDN
+                    self.respond(200, damaged, {"ETag": '"invalid"'})
+                elif self.headers.get("If-None-Match") == '"keep"':
+                    self.respond(200, CDN.replace(b"0.8", b"0.83"))
+                else:
+                    self.respond(400, b"lost the last valid ETag")
+                return
+            if path == "/service-flaky":
+                if count == 1:
+                    self.respond(200, CDN)
+                else:
+                    self.respond(503, b"temporarily unavailable")
+                return
+            if path == "/service-vary":
+                # Both batches imply EUR/JPY = 150. Mixing revisions breaks that invariant.
+                self.respond(200, CDN if count % 2 else
+                             b'{"date":"2024-01-02","usd":{"eur":0.9,"jpy":135}}')
+                return
             if path == "/unsolicited304":
                 self.respond(304)
                 return
@@ -139,6 +185,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             # Cancellation and timeout intentionally close the peer connection.
             pass
+
+    def ecb_refresh(self, path, count):
+        # A rejected document must not replace the validator of the last good feed.
+        expected = [[], ['"v1"'], ['"v1"'], ['"v1"'], ['"v2"']]
+        tags = self.headers.get_all("If-None-Match", [])
+        print(path, count, "If-None-Match", tags, flush=True)
+        if count > len(expected) or tags != expected[count - 1]:
+            self.respond(400, b"unexpected conditional request")
+        elif count in (3, 5):
+            self.respond(304)
+        else:
+            body = (pathlib.Path(__file__).parent / "fixtures" / "ecb.xml").read_bytes()
+            if count == 2:
+                rate = b"1.2&#0;5" if "/decimal/" in path else b"1.2&#x0000;5"
+                self.respond(200, body.replace(b"1.25", rate), {"ETag": '"rejected"'})
+            elif count == 4:
+                self.respond(200, body.replace(b"1.25", b"1.28"), {"ETag": '"v2"'})
+            else:
+                self.respond(200, body, {"ETag": '"v1"'})
 
     def websocket_echo(self):
         # A minimal loopback peer for masked, unfragmented text and close frames.

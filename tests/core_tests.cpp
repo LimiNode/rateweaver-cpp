@@ -586,6 +586,36 @@ void routing_contract() {
     CHECK(RateRouter(tiny, router_options()).convert(0, "USD", "EUR"));
 }
 
+void batch_valuation() {
+    QuoteBook book;
+    CHECK(book.replace_source("feed", {quote("USD", "RUB", 90), quote("USD", "USDT", 0.99)})
+          == QuotePublishStatus::Success);
+    const QuoteGraph graph(book.snapshot());
+    auto options = router_options();
+    options.aggregation.reference_time = now + 1000;
+    const RateRouter batch(graph, options);
+    const auto usd = batch.convert(100, "USD", "USDT");
+    const auto rub = batch.convert(-900, "RUB", "USDT");
+    const auto native = batch.convert(1, "USDT", "USDT");
+    CHECK(usd && usd.amount == 99 && rub && rub.route.size() == 2 && native && native.amount == 1);
+    CHECK(approximately_equal(*usd.amount + *rub.amount + *native.amount, 90.1));
+    CHECK(batch.convert(0, "RUB", "USDT").amount == 0);
+    CHECK(!batch.convert(1, "UNKNOWN", "USDT").amount);
+
+    // Revalue the same graph as time moves past the inclusive age limit.
+    options.aggregation.reference_time = now + 1001;
+    const RateRouter expired(graph, options);
+    CHECK(!expired.convert(100, "USD", "USDT") && !expired.convert(-900, "RUB", "USDT"));
+    CHECK(expired.convert(1, "USDT", "USDT").amount == 1);
+    CHECK(book.replace_source("feed", {quote("USD", "RUB", 92)}) == QuotePublishStatus::Success);
+    const QuoteGraph changed(book.snapshot());
+    const RateRouter current(changed, router_options());
+    CHECK(changed.revision() == graph.revision() + 1);
+    CHECK(current.convert(1, "USD", "RUB").amount == 92);
+    CHECK(!current.convert(100, "USD", "USDT").amount);
+    CHECK(batch.convert(100, "USD", "USDT").amount == 99);
+}
+
 void concurrent_publication() {
     QuoteBook book;
     CHECK(book.replace_source("feed", {quote("USD", "EUR", 1), quote("USD", "RUB", 2)}) == QuotePublishStatus::Success);
@@ -636,6 +666,7 @@ int main() {
         last_known_preserves_rejection();
         router_graph_ownership();
         routing_contract();
+        batch_valuation();
         concurrent_publication();
         std::cout << "core: " << checks << " checks passed\n";
         return 0;
